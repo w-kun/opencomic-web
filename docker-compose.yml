@@ -9,7 +9,10 @@ services:
       COMICS_DIR: /comics
       CONFIG_DIR: /config
       AUTH_USER: ${AUTH_USER:-admin}
-      AUTH_PASSWORD: ${AUTH_PASSWORD:-opencomic}
+      # For a literal password here, quote YAML punctuation and write each dollar sign as $$.
+      # A mounted AUTH_PASSWORD_FILE=/config/auth.password avoids both forms of escaping.
+      AUTH_PASSWORD: "${AUTH_PASSWORD:-opencomic}"
+      AUTH_PASSWORD_FILE: "${AUTH_PASSWORD_FILE:-}"
       SESSION_SECRET: ${SESSION_SECRET:-}
       TRUST_PROXY: ${TRUST_PROXY:-false}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}

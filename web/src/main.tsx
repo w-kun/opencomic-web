@@ -4,6 +4,7 @@ import { BookOpen, Moon, Sun } from 'lucide-react';
 import { api } from './api.js';
 import { Shelf } from './shelf.js';
 import { Reader } from './reader.js';
+import { parseRoute } from './routes.js';
 import './style.css';
 
 export function usePreference(key: string, fallback: string) {
@@ -42,15 +43,15 @@ function App() {
     {theme === 'dark' ? <Moon /> : <Sun />}
     <span className="tooltip" aria-hidden="true">夜间模式</span>
   </button>;
-  const [, view, id] = /^#\/(folder|book)\/([\w-]+)$/.exec(hash) ?? [];
+  const { view, id, page } = parseRoute(hash);
   const notify = (message: string) => { setToast(''); window.requestAnimationFrame(() => setToast(message)); };
 
   let content: ReactNode;
   if (error) content = <p className="message" role="alert">{error}</p>;
   else if (session === undefined) content = <p className="message">正在连接…</p>;
   else if (!session) content = <Login mode={mode} signedIn={setSession} />;
-  else if (view === 'book') content = <Reader key={id} id={id} mode={mode} notify={notify} />;
-  else content = <Shelf key={id ?? 'root'} id={id ?? 'root'} mode={mode} notify={notify}
+  else if (view === 'book') content = <Reader key={hash} id={id} page={page} mode={mode} notify={notify} />;
+  else content = <Shelf key={id} id={id} mode={mode} notify={notify}
     logout={() => { void api('/auth/logout', 'POST').then(() => setSession(null)).catch(err => notify(err.message)); }} />;
 
   return <>{content}{toast && <div className="toast" role="status">{toast}</div>}</>;

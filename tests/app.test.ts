@@ -50,6 +50,36 @@ test('four-level scan filters irrelevant files, keeps mixed folders and naturall
   assert.equal((await folder(book.id)).card.pages, 4);
 });
 
+test('mixed folders expose natural loose-image indexes, thumbnails, cover targets and original downloads', async context => {
+  const { app, data, headers, get, root, folder, series, book } = await setup(context);
+  await writeFile(path.join(data.series, '10.png'), data.png);
+  await writeFile(path.join(data.series, '2.jpg'), data.jpeg);
+  await app.inject({ method: 'POST', url: '/api/scan', headers });
+  await waitForScan(async () => (await get('/scan/status')).json());
+  const mixed = await folder(series.card.id);
+  assert.deepEqual(mixed.looseImages, [
+    { index: 0, name: '2.jpg' }, { index: 1, name: '10.png' }, { index: 2, name: 'direct.png' },
+  ]);
+  assert.deepEqual(mixed.targets.map(target => target.name), ['Series', 'Language', 'Collection']);
+  assert.deepEqual((await folder(book.id)).looseImages, []);
+  assert.deepEqual(root.looseImages, []);
+  const url = '/books/' + series.card.id + '/pages/0';
+  assert.equal((await app.inject('/api' + url + '?mode=thumb')).statusCode, 401);
+  const thumb = await get(url + '?mode=thumb');
+  assert.equal(thumb.headers['content-type'], 'image/webp');
+  assert.equal((await sharp(thumb.rawPayload).metadata()).width, 420);
+  assert.match(String(thumb.headers['cache-control']), /private/);
+  const download = await get(url + '?download=1&mode=thumb');
+  assert.equal(download.headers['content-disposition'], "attachment; filename*=UTF-8''2.jpg");
+  assert.deepEqual(download.rawPayload, data.jpeg);
+  const targetId = mixed.targets[0].id;
+  const set = await app.inject({ method: 'POST', url: '/api' + url + '/cover', headers, payload: { targetId } });
+  assert.equal(set.statusCode, 200, set.body);
+  assert.equal((await folder(series.card.id)).card.revision, set.json().revision);
+  assert.equal((await sharp(await readFile(data.series + '.tbn')).metadata()).format, 'jpeg');
+  assert.deepEqual(await readFile(path.join(data.series, '2.jpg')), data.jpeg);
+});
+
 test('authentication protects API and images, sets a signed persistent cookie and rate limits login', async context => {
   const { app, login, headers, book } = await setup(context);
   for (const url of ['/api/folders/root', '/api/thumb/' + book.id, '/api/books/' + book.id + '/pages/0',

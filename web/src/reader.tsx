@@ -1,17 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Heart, ImagePlus, Wifi } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, Heart, ImagePlus } from 'lucide-react';
 import type { BookView } from '../../server/app.js';
-import { api, bookUrl, folderUrl } from './api.js';
+import { api, bookUrl, folderUrl, pageUrl } from './api.js';
+import { ImageMenu, setImageCover, useImageMenu } from './image-menu.js';
+import { ReaderSettings } from './reader-settings.js';
 import { usePreference } from './main.js';
 
-function source(id: string, index: number, lite: boolean) {
-  return '/api/books/' + id + '/pages/' + index + (lite ? '?mode=lite' : '');
-}
-
-const widths = [['fit', '适应屏宽'], ['60', '60%'], ['75', '75%'], ['90', '90%'], ['100', '100%'], ['original', '原宽']];
 const focusPoint = () => Math.max(50, window.innerHeight * 0.43);
 
-export function Reader({ id, mode, notify }: { id: string; mode: ReactNode; notify: (message: string) => void }) {
+export function Reader({ id, page, mode, notify }: { id: string; page?: number; mode: ReactNode; notify: (message: string) => void }) {
   const [book, setBook] = useState<BookView>();
   const [error, setError] = useState('');
   useEffect(() => {
@@ -20,24 +17,27 @@ export function Reader({ id, mode, notify }: { id: string; mode: ReactNode; noti
     return () => { disposed = true; };
   }, [id]);
   if (!book) return <main className="message"><a href="#/folder/root">返回书架</a><p>{error || '正在打开漫画…'}</p></main>;
-  return <Pages initial={book} mode={mode} notify={notify} />;
+  return <Pages initial={book} page={page} mode={mode} notify={notify} />;
 }
 
-function Pages({ initial, mode, notify }: { initial: BookView; mode: ReactNode; notify: (message: string) => void }) {
+function Pages({ initial, page, mode, notify }: { initial: BookView; page?: number; mode: ReactNode; notify: (message: string) => void }) {
   const [book, setBook] = useState(initial);
   const [width, setWidth] = usePreference('width', 'fit');
+  const [gap, setGap] = usePreference('page-gap', '30');
   const [network, setNetwork] = usePreference('network', 'original');
   const lite = network === 'lite';
   const total = book.card.pages;
   const id = book.card.id;
-  const start = Math.min(total - 1, Math.max(0, initial.card.progress?.page ?? 0));
+  const requested = page !== undefined && page < total ? page : undefined;
+  const start = Math.min(total - 1, Math.max(0, requested ?? initial.card.progress?.page ?? 0));
   const [active, setActive] = useState(start);
   const [hidden, setHidden] = useState(false);
-  const [menu, setMenu] = useState<string>();
+  const [menu, setMenu] = useState(false);
+  const imageMenu = useImageMenu();
   const [coverBusy, setCoverBusy] = useState(false);
   const stack = useRef<HTMLDivElement>(null);
-  const current = useRef({ page: start, offset: initial.card.progress?.offset ?? 0 });
-  const restoring = useRef<{ page: number; offset: number } | null>(initial.card.progress ? current.current : null);
+  const current = useRef({ page: start, offset: requested !== undefined ? (start ? 0.01 : 0) : initial.card.progress?.offset ?? 0 });
+  const restoring = useRef<{ page: number; offset: number } | null>(requested !== undefined || initial.card.progress ? current.current : null);
   const saveTimer = useRef<number>(undefined);
   const dirty = useRef(false);
   const visited = useRef(false);
@@ -70,12 +70,12 @@ function Pages({ initial, mode, notify }: { initial: BookView; mode: ReactNode; 
 
   useLayoutEffect(() => {
     align(current.current.page, current.current.offset);
-  }, [width]);
+  }, [width, gap]);
 
   useEffect(() => {
     if (!menu) return;
     function dismiss(event: PointerEvent) {
-      if (event.target instanceof Element && !event.target.closest('.cover-action.open')) setMenu(undefined);
+      if (event.target instanceof Element && !event.target.closest('.cover-action.open')) setMenu(false);
     }
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
@@ -87,7 +87,7 @@ function Pages({ initial, mode, notify }: { initial: BookView; mode: ReactNode; 
       frame = 0;
       const pages = stack.current?.children;
       const y = window.scrollY;
-      if (!pages?.length || restoring.current) return;
+      if (!pages?.length || restoring.current || y === lastY.current) return;
       const point = y < 4 ? 48 : focusPoint();
       let low = 0;
       let high = pages.length - 1;
@@ -108,7 +108,7 @@ function Pages({ initial, mode, notify }: { initial: BookView; mode: ReactNode; 
     function onScroll() { if (!frame) frame = requestAnimationFrame(measure); }
     function showToolbar(event: PointerEvent) { if (event.clientY < 60) setHidden(false); }
     function key(event: KeyboardEvent) {
-      if (event.key === 'Escape') { setMenu(undefined); setHidden(false); return; }
+      if (event.key === 'Escape') { setMenu(false); setHidden(false); return; }
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey
         || (event.target instanceof HTMLElement && event.target.closest('input,select,button,a,[contenteditable]'))) return;
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
@@ -117,7 +117,12 @@ function Pages({ initial, mode, notify }: { initial: BookView; mode: ReactNode; 
         const position = current.current.page;
         restoring.current = null;
         const target = Math.max(0, Math.min(total - 1, position + direction));
-        align(target, target ? 0.01 : 0);
+        setActive(target);
+        current.current = { page: target, offset: target ? 0.01 : 0 };
+        align(target, current.current.offset);
+        dirty.current = true;
+        clearTimeout(saveTimer.current);
+        saveTimer.current = window.setTimeout(save, 500);
       }
     }
     function onVisibility() { if (document.visibilityState === 'hidden') save(); }
@@ -159,8 +164,8 @@ function Pages({ initial, mode, notify }: { initial: BookView; mode: ReactNode; 
     if (coverBusy) return;
     setCoverBusy(true);
     try {
-      await api('/books/' + id + '/pages/' + index + '/cover', 'POST', { targetId: target.id });
-      setMenu(undefined);
+      await setImageCover(id, index, target);
+      setMenu(false);
       notify('已更新「' + target.name + '」的封面');
     } catch (err) { notify((err as Error).message); }
     finally { setCoverBusy(false); }
@@ -183,54 +188,55 @@ function Pages({ initial, mode, notify }: { initial: BookView; mode: ReactNode; 
     }
   }
 
-  const coverAction = (index: number, key: string) => !!book.targets.length &&
-    <div className={'cover-action' + (menu === key ? ' open' : '')}>
-      <button className="icon-button" title="设置封面" aria-label={'将第 ' + (index + 1) + ' 页设为封面'}
-        aria-expanded={menu === key} onClick={() => setMenu(menu === key ? undefined : key)}><ImagePlus /></button>
-      {menu === key && <div className="cover-menu">
-        {book.targets.map(target => <button key={target.id} disabled={coverBusy} onClick={() => void cover(index, target)}>
+  const coverAction = !!book.targets.length &&
+    <div className={'cover-action' + (menu ? ' open' : '')}>
+      <button className="icon-button" title="设置封面" aria-label={'将第 ' + (active + 1) + ' 页设为封面'}
+        aria-expanded={menu} onClick={() => setMenu(!menu)}><ImagePlus /></button>
+      {menu && <div className="cover-menu">
+        {book.targets.map(target => <button key={target.id} disabled={coverBusy} onClick={() => void cover(active, target)}>
           {target.id === id ? '本书 · ' : '目录 · '}{target.name}
         </button>)}
       </div>}
     </div>;
 
-  const widthValue = /^\d+$/.test(width) ? width + '%' : '100%';
+  const widthValue = width.replace('custom:', '');
+  const gapValue = Number(gap.replace('custom:', ''));
   return <>
     <header className={'topbar reader-bar' + (hidden && !menu ? ' reader-bar-hidden' : '')}>
       <div className="reader-name">
-        <a className="icon-button" href={folderUrl(book.parent)} title="返回书架" aria-label="返回书架" onClick={save}><ArrowLeft /></a>
+        <a className="icon-button" href={folderUrl(requested === undefined ? book.parent : id)} title="返回书架" aria-label="返回书架" onClick={save}><ArrowLeft /></a>
         <h1 title={book.card.name}>{book.card.name}</h1>
       </div>
       <div className="toolbar-actions">
         <span className="page-number" aria-label="当前页 / 总页数">{active + 1} / {total}</span>
-        <label className="control"><select aria-label="图像宽度" value={width} onChange={event => setWidth(event.target.value)}>
-          {widths.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-        </select></label>
-        <button className="control lite" aria-pressed={lite} onClick={() => setNetwork(lite ? 'original' : 'lite')}>
-          <Wifi size={17} /><span>弱网省流</span>
-        </button>
+        <ReaderSettings width={width} gap={gap} lite={lite} onWidth={setWidth} onGap={setGap}
+          onLite={() => setNetwork(lite ? 'original' : 'lite')} />
         <button className="icon-button" aria-label={book.card.favorite ? '取消收藏' : '收藏本书'} aria-pressed={book.card.favorite}
           onClick={() => void favorite()}><Heart fill={book.card.favorite ? 'currentColor' : 'none'} /></button>
-        {coverAction(active, 'toolbar')}
+        {coverAction}
         {mode}
       </div>
     </header>
-    <main className="reader-main">
-      <div ref={stack} className={'page-stack width-' + width} style={{ '--page-width': widthValue } as CSSProperties}>
-        {Array.from({ length: total }, (_, index) => <Page key={index} url={source(id, index, lite)} index={index}
+    <main className={'reader-main' + (gapValue > 0 ? ' with-gap' : '')}>
+      <div ref={stack} className={'page-stack' + (width === 'fit' || width === 'original' ? ' width-' + width : '')}
+        style={{ '--page-width': /^\d+$/.test(widthValue) ? widthValue + '%' : '100%', '--page-gap': gapValue + 'px' } as CSSProperties}>
+        {Array.from({ length: total }, (_, index) => <Page key={index} url={pageUrl(id, index, lite ? 'lite' : undefined)} index={index}
           eager={index >= active - 1 && index <= active + 4} primary={index === active} settled={settled}
-          action={coverAction(index, 'page-' + index)} />)}
+          onContextMenu={imageMenu.open} />)}
       </div>
       <footer className="reader-footer">
         {book.previous ? <a href={bookUrl(book.previous.id)} onClick={save}><ArrowLeft size={18} /><span>上一本 · {book.previous.name}</span></a> : <span />}
         {book.next ? <a href={bookUrl(book.next.id)} onClick={save}><span>下一本 · {book.next.name}</span><ArrowRight size={18} /></a> : <span>已到本目录最后一本</span>}
       </footer>
     </main>
+    {imageMenu.position && <ImageMenu book={id} position={imageMenu.position} targets={book.targets}
+      close={imageMenu.close} notify={notify} />}
   </>;
 }
 
-function Page({ index, url, eager, primary, settled, action }: {
-  index: number; url: string; eager: boolean; primary: boolean; settled: (index: number) => void; action: ReactNode;
+function Page({ index, url, eager, primary, settled, onContextMenu }: {
+  index: number; url: string; eager: boolean; primary: boolean; settled: (index: number) => void;
+  onContextMenu: (event: MouseEvent, index: number) => void;
 }) {
   const ref = useRef<HTMLElement>(null);
   const [seen, setSeen] = useState(false);
@@ -252,9 +258,9 @@ function Page({ index, url, eager, primary, settled, action }: {
       <button className="placeholder" onClick={() => { setFailed(false); setRetry(value => value + 1); }}>第 {index + 1} 页加载失败，点击重试</button> :
       <img src={retry ? url + (url.includes('?') ? '&' : '?') + 'retry=' + retry : url}
         alt={'第 ' + (index + 1) + ' 页'} decoding="async" fetchPriority={primary ? 'high' : 'low'}
-        onLoad={() => settled(index)} onError={() => { setFailed(true); settled(index); }} />
+        onLoad={() => settled(index)} onError={() => { setFailed(true); settled(index); }}
+        onContextMenu={event => onContextMenu(event, index)} />
       : <div className="placeholder" aria-label={'第 ' + (index + 1) + ' 页'} />}
     </div>
-    {action}
   </figure>;
 }

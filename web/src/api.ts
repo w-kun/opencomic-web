@@ -11,6 +11,7 @@ export async function api<T>(url: string, method = 'GET', body?: unknown, keepal
   return data as T;
 }
 
-export const folderUrl = (id: string) => '#/folder/' + id;
-export const bookUrl = (id: string) => '#/book/' + id;
+export { folderUrl, bookUrl } from './routes.js';
 export const thumbUrl = (id: string, revision: number) => '/api/thumb/' + id + '?v=' + revision;
+export const pageUrl = (id: string, index: number, mode?: 'thumb' | 'lite') =>
+  '/api/books/' + id + '/pages/' + index + (mode ? '?mode=' + mode : '');

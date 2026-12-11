@@ -1,8 +1,10 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { BookOpen, ChevronRight, Folder, Grid2X2, Heart, LogOut, RefreshCw, Search } from 'lucide-react';
+import { BookOpen, ChevronRight, Folder, Grid2X2, Heart, Image, LogOut, RefreshCw, RotateCcw, Search } from 'lucide-react';
 import type { Card, FolderView } from '../../server/app.js';
 import type { Kind } from '../../server/store.js';
-import { api, bookUrl, folderUrl, thumbUrl } from './api.js';
+import { api, bookUrl, folderUrl, pageUrl, thumbUrl } from './api.js';
+import { ImageMenu, useImageMenu } from './image-menu.js';
+import { Popover } from './popover.js';
 import { usePreference } from './main.js';
 
 type Section = 'all' | 'recent' | 'favorites';
@@ -17,9 +19,10 @@ export function Shelf({ id, mode, notify, logout }: {
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('');
   const [section, setSection] = useState<Section>('all');
-  const [density, setDensity] = usePreference('density', 'regular');
+  const [density, setDensity] = usePreference('grid-size', '180');
   const [scan, setScan] = useState(0);
   const [scanning, setScanning] = useState(false);
+  const imageMenu = useImageMenu();
 
   useEffect(() => {
     let disposed = false;
@@ -67,15 +70,32 @@ export function Shelf({ id, mode, notify, logout }: {
   }
   const needle = filter.trim().toLocaleLowerCase();
   const matches = items.filter(({ card }) => card.name.toLocaleLowerCase().includes(needle));
-  const cardWidth = ({ compact: '112px', regular: '152px', large: '205px' } as Record<string, string>)[density] ?? '152px';
+  const looseImages = section === 'all'
+    ? view?.looseImages.filter(image => image.name.toLocaleLowerCase().includes(needle)) ?? [] : [];
+
+  function refreshCover(target: string, revision: number) {
+    function refresh(card: Card) { return card.id === target ? { ...card, revision } : card; }
+    setView(current => current && ({
+      ...current,
+      card: refresh(current.card),
+      items: current.items.map(refresh),
+      recent: current.recent.map(refresh),
+      favorites: current.favorites.map(item => ({ ...item, card: refresh(item.card) })),
+    }));
+  }
 
   return <>
     <header className="topbar">
       <a className="brand" href="#/folder/root"><BookOpen /> <span>OpenComic Web</span></a>
       <div className="toolbar-actions">
-        <label className="control"><Grid2X2 size={17} /><select aria-label="封面大小" value={density} onChange={e => setDensity(e.target.value)}>
-          <option value="compact">小封面</option><option value="regular">中封面</option><option value="large">大封面</option>
-        </select></label>
+        <Popover label="网格视图" icon={<Grid2X2 />}>
+          <div className="grid-size-heading">
+            <label htmlFor="grid-size">网格大小</label>
+            <button className="icon-button" aria-label="重置网格大小" title="重置网格大小" onClick={() => setDensity('180')}><RotateCcw /></button>
+            <output htmlFor="grid-size">{density}</output>
+          </div>
+          <input id="grid-size" type="range" min={100} max={360} step={10} value={density} onChange={event => setDensity(event.target.value)} />
+        </Popover>
         <button className="icon-button" title="刷新漫画库" aria-label="刷新漫画库" onClick={() => void refreshLibrary()} disabled={scanning}>
           <RefreshCw className={scanning ? 'spin' : ''} />
         </button>
@@ -102,12 +122,23 @@ export function Shelf({ id, mode, notify, logout }: {
       </div>}
       {view && !root && <button className="folder-favorite" aria-pressed={view.card.favorite}
         onClick={() => void favorite({ card: view.card, kind: 'folder' })}><Heart size={17} fill={view.card.favorite ? 'currentColor' : 'none'} />{view.card.favorite ? '已收藏此文件夹' : '收藏此文件夹'}</button>}
-      {view && !matches.length && !(section === 'all' && view.card.pages && !needle) &&
+      {view && !matches.length && !looseImages.length && !(section === 'all' && view.card.pages && !needle) &&
         <p className="message">{needle ? '没有匹配的漫画或目录' : section === 'recent' ? '还没有阅读记录' : section === 'favorites' ? '还没有收藏' : '这里还没有漫画'}</p>}
-      <div className="grid-wall" style={{ '--poster-width': cardWidth } as CSSProperties}>
+      <div className="grid-wall" style={{ '--poster-width': density + 'px' } as CSSProperties}>
         {matches.map(item => <Poster key={item.kind + item.card.id} item={item} onFavorite={() => void favorite(item)} />)}
+        {view && looseImages.map(image => <article className="poster loose-image-card" key={image.index}>
+          <a href={bookUrl(view.card.id, image.index)} title={image.name} onContextMenu={event => imageMenu.open(event, image.index)}>
+            <div className="poster-image">
+              <img src={pageUrl(view.card.id, image.index, 'thumb')} alt="" loading="lazy" />
+              <span className="folder-mark" title="图片" aria-label="图片"><Image size={16} /></span>
+            </div>
+            <div className="poster-copy"><h2>{image.name}</h2></div>
+          </a>
+        </article>)}
       </div>
     </main>
+    {view && imageMenu.position && <ImageMenu book={view.card.id} position={imageMenu.position}
+      targets={view.targets} close={imageMenu.close} notify={notify} updated={refreshCover} />}
   </>;
 }
 

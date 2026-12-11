@@ -31,6 +31,8 @@ export interface Card {
 export interface FolderView {
   card: Card;
   crumbs: { id: string; name: string }[];
+  looseImages: { index: number; name: string }[];
+  targets: BookView['targets'];
   items: Card[];
   recent: Card[];
   favorites: { card: Card; kind: Kind }[];
@@ -88,6 +90,8 @@ export async function createApp(options: Options) {
   });
 
   const brief = ({ id, name }: Folder) => ({ id, name });
+  const coverTargets = (folder: Folder) => library.ancestors(folder)
+    .filter(ancestor => ancestor.parent !== null).reverse().map(brief);
   const card = (folder: Folder, favorites: Set<string>, kind: Kind = 'book'): Card => ({
     ...brief(folder), children: folder.children.length, pages: folder.pages.length,
     revision: revisions.get(folder.id) ?? 0,
@@ -112,6 +116,8 @@ export async function createApp(options: Options) {
     const home = !folder.parent;
     return {
       card: card(folder, favorites, 'folder'), crumbs: library.ancestors(folder).map(brief),
+      looseImages: folder.children.length ? folder.pages.map((file, index) => ({ index, name: path.basename(file) })) : [],
+      targets: folder.pages.length ? coverTargets(folder) : [],
       items: folder.children.map(id => { const child = library.get(id); return card(child, favorites, child.children.length ? 'folder' : 'book'); }),
       recent: home ? store.recent().flatMap(({ id }) => {
         const item = library.folders.get(id);
@@ -130,7 +136,7 @@ export async function createApp(options: Options) {
     const index = siblings.indexOf(book);
     return {
       card: card(book, favoriteSet()), parent: parent.id,
-      targets: library.ancestors(book).filter(folder => folder.parent !== null).reverse().map(brief),
+      targets: coverTargets(book),
       previous: index > 0 ? brief(siblings[index - 1]) : undefined,
       next: index >= 0 && siblings[index + 1] ? brief(siblings[index + 1]) : undefined,
     };
@@ -139,9 +145,15 @@ export async function createApp(options: Options) {
     const folder = library.get(request.params.id);
     return images.send(request, reply, await library.cover(folder), 'thumbs', revisions.get(folder.id));
   });
-  app.get<{ Params: { id: string; index: string }; Querystring: { mode?: string } }>('/api/books/:id/pages/:index', async (request, reply) => {
-    return images.send(request, reply, await pageFor(bookFor(request.params.id), request.params.index),
-      request.query.mode === 'lite' ? 'pages' : 'original');
+  app.get<{ Params: { id: string; index: string }; Querystring: { mode?: string; download?: string } }>('/api/books/:id/pages/:index', async (request, reply) => {
+    const file = await pageFor(bookFor(request.params.id), request.params.index);
+    if (request.query.download === '1') {
+      const encoded = encodeURIComponent(path.basename(file)).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16));
+      reply.header('Content-Disposition', "attachment; filename*=UTF-8''" + encoded);
+      return images.send(request, reply, file, 'original');
+    }
+    const mode = request.query.mode === 'thumb' ? 'thumbs' : request.query.mode === 'lite' ? 'pages' : 'original';
+    return images.send(request, reply, file, mode);
   });
   app.post<{ Params: { id: string; index: string }; Body: { targetId: string } }>('/api/books/:id/pages/:index/cover', async request => {
     if (typeof request.body?.targetId !== 'string' || Object.keys(request.body).length !== 1) throw new HttpError(400, 'Invalid cover target');

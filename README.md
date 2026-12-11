@@ -20,16 +20,27 @@ Copy `.env.example` to `.env`, set an absolute `COMICS_HOST_DIR` and a custom pa
 | `PORT` | `5080` | 直启时为监听端口，Compose 中为主机发布端口 / Listener port locally, published port in Compose |
 | `AUTH_USER` | `admin` | 单账户用户名 / Single account name |
 | `AUTH_PASSWORD` | `opencomic` | 单账户密码。默认值会触发启动警告 / Single account password. The default triggers a startup warning. |
+| `AUTH_PASSWORD_FILE` | — | 容器内的密码文件路径，优先于 `AUTH_PASSWORD` / Container path to a password file that takes precedence over `AUTH_PASSWORD` |
 | `SESSION_SECRET` | 自动生成 / Generated | 签名密钥，空值时保存到 `CONFIG_DIR/session.secret` / Signing key persisted when empty |
 | `TRUST_PROXY` | `false` | 由可信反代覆盖转发头时设为 `true` / Set to `true` behind a trusted proxy that overwrites forwarded headers |
 | `COOKIE_SECURE` | `false` | 强制 HTTPS Cookie。可信代理报告 HTTPS 时会自动启用 / Enforce Secure cookies. Trusted HTTPS forwarding also enables them. |
 
+### 密码含特殊字符 / Passwords with special characters
+
+支持 `!@#$%^&*` 等特殊字符。在 `docker-compose.yml` 中直接写密码时，用引号包住含 `#!@%&*` 等字符的 YAML 值，并将每个字面 `$` 写成 `$$`，避免 Compose 插值。在 `.env` 中直接写密码时可使用单引号保留字面值。
+
+也可以把只含密码的文件放到容器可读取的位置，然后在 `.env` 中设置 `AUTH_PASSWORD_FILE=/config/auth.password`。例如，可将文件放入 `opencomic-config` 卷。服务只去掉文件末尾的 CR 和 LF，保留空格与特殊字符。密码文件应只允许部署者和容器用户读取。
+
+Special characters such as `!@#$%^&*` are supported. Quote YAML values containing punctuation and use `$$` for a literal dollar sign in the Compose YAML. To bypass YAML escaping and Compose interpolation for the password itself, put it in a file readable inside the container and set `AUTH_PASSWORD_FILE=/config/auth.password`. Only final CR and LF characters are removed.
+
 ## 使用 / Usage
 
 - 支持 JPG、JPEG、PNG、WebP、GIF、AVIF 和 BMP。扫描跳过隐藏项、符号链接、非图片文件和没有漫画图像的目录。混合目录可展开子目录，也可点「阅读本目录」阅读直属图片。
-- 漫画库顶栏可调整封面尺寸和刷新索引。「继续阅读」与「收藏夹」位于根目录，搜索框即时筛选当前列表。
+- 漫画库顶栏的「网格视图」可以把封面尺寸调到 100–360 px，默认 180 px。「继续阅读」与「收藏夹」位于根目录，搜索框也会筛选混合目录内的散图卡片。
 - 阅读器默认请求原图。「弱网省流」启用后请求最大宽度 1600 px 的 WebP。鼠标滚轮保持连续滚动，左右方向键切换页面。向上滚动或移到窗口顶部可唤出工具栏，底部可跳转到同目录的相邻书籍。
-- Open folders via the cover wall and use breadcrumbs to go up. Mixed folders expose their loose images through the **阅读本目录** button. Reader width, theme, lite mode and cover density stay in the current browser. Reading positions and favorites are stored on the server.
+- Open folders via the cover wall and use breadcrumbs to go up. In mixed folders, use a loose-image card to open its page or **阅读本目录** to open the folder as a book. Reader scale, page gap, theme, lite mode and grid size stay in the current browser. Reading positions and favorites are stored on the server.
+
+混合目录中的散图卡片可直接打开到对应页。右键点击散图或阅读器内的图片，可设为本目录或上层目录的封面、下载原图，或复制到剪贴板。按住 Shift 右键可使用浏览器菜单。复制图片需要浏览器支持并允许剪贴板访问。阅读设置里可以调整比例和页间隔。默认页间隔为 30 px，选择 0 px 可连续显示长图。
 
 ## 封面 / Cover sidecars
 
