@@ -1,48 +1,116 @@
-# OpenComic Web
+<p align="center">
+  <img src="./assets/readme/hero-zh.svg" width="100%" alt="OpenComic Web — 面向多层散图漫画库的轻量自托管 Web 书架与纵向阅读器">
+</p>
 
-轻量自托管漫画书架与纵向阅读器。面向多层文件夹里的散图漫画，保留原始目录结构，支持夜间模式、收藏、续读与双向兼容的同级 `.tbn` 封面。
+<p align="center">
+  <strong>简体中文</strong> · <a href="./README.en.md">English</a>
+</p>
 
-A lightweight, self-hosted comic shelf and continuous vertical reader for nested libraries of loose images. One Docker container serves the React interface and Fastify API. SQLite stores favorites and reading positions.
+<p align="center">
+  <a href="https://github.com/w-kun/opencomic-web/actions/workflows/ci-docker.yml"><img src="https://img.shields.io/github/actions/workflow/status/w-kun/opencomic-web/ci-docker.yml?branch=main&style=flat-square&label=CI%20%26%20Docker" alt="CI and Docker build status"></a>
+  <a href="https://github.com/w-kun/opencomic-web/pkgs/container/opencomic-web"><img src="https://img.shields.io/badge/ghcr.io-opencomic--web-2C5D92?style=flat-square&logo=docker&logoColor=white" alt="GHCR Docker Image"></a>
+  <img src="https://img.shields.io/badge/Node.js-22-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 22">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-4B5563?style=flat-square" alt="MIT License"></a>
+</p>
 
-## Docker 启动 / Start with Docker
+---
 
-1. 将 `.env.example` 复制为 `.env`。设置 `COMICS_HOST_DIR` 为漫画库的绝对路径，并修改 `AUTH_PASSWORD`。
-2. 运行 `docker compose up -d --build`。
-3. 打开 `http://localhost:5080`，使用 `AUTH_USER` 和 `AUTH_PASSWORD` 登录。首次启动会在后台扫描。
+**OpenComic Web** 是一款轻量、单容器部署的自托管 Web 漫画书架与纵向卷轴阅读器，专为**多层嵌套的散图漫画库**打造。
 
-Copy `.env.example` to `.env`, set an absolute `COMICS_HOST_DIR` and a custom password, then run `docker compose up -d --build`. Open `http://localhost:5080`. The container runs as the `node` user (UID 1000). Give that user read and traverse access to the library and write access to any parent directories where the app should save covers. Use the `opencomic-config` volume to retain settings and reading history across container replacements.
+无需打包成 `.cbz`，也不用像传统媒体库那样把精心整理的画师与分类目录拍平为两层——直接挂载原目录即可在浏览器中享受接近桌面版 OpenComic 的清爽封面墙、双向兼容的 `.tbn` 侧车封面，以及针对远程/弱网环境优化的 WebP 缩略图与一键省流阅读。
 
-| 环境变量 / Variable | 默认值 / Default | 用途 / Purpose |
-| --- | --- | --- |
-| `COMICS_HOST_DIR` | — | Compose 主机漫画库路径 / Host library path |
-| `COMICS_DIR` | `/comics` in Docker, `./comics` locally | 服务端漫画库路径 / Server library path |
-| `CONFIG_DIR` | `/config` in Docker, `./config` locally | SQLite、会话密钥、WebP 缓存，必须在漫画库外 / SQLite, session secret and cache outside the library |
-| `PORT` | `5080` | 直启时为监听端口，Compose 中为主机发布端口 / Listener port locally, published port in Compose |
-| `AUTH_USER` | `admin` | 单账户用户名 / Single account name |
-| `AUTH_PASSWORD` | `opencomic` | 单账户密码。默认值会触发启动警告 / Single account password. The default triggers a startup warning. |
-| `AUTH_PASSWORD_FILE` | — | 容器内的密码文件路径，优先于 `AUTH_PASSWORD` / Container path to a password file that takes precedence over `AUTH_PASSWORD` |
-| `SESSION_SECRET` | 自动生成 / Generated | 签名密钥，空值时保存到 `CONFIG_DIR/session.secret` / Signing key persisted when empty |
-| `TRUST_PROXY` | `false` | 由可信反代覆盖转发头时设为 `true` / Set to `true` behind a trusted proxy that overwrites forwarded headers |
-| `COOKIE_SECURE` | `false` | 强制 HTTPS Cookie。可信代理报告 HTTPS 时会自动启用 / Enforce Secure cookies. Trusted HTTPS forwarding also enables them. |
+## 界面预览
 
-### 密码含特殊字符 / Passwords with special characters
+### 浅色默认封面墙（OpenComic 白色风格）
 
-支持 `!@#$%^&*` 等特殊字符。在 `docker-compose.yml` 中直接写密码时，用引号包住含 `#!@%&*` 等字符的 YAML 值，并将每个字面 `$` 写成 `$$`，避免 Compose 插值。在 `.env` 中直接写密码时可使用单引号保留字面值。
+<p align="center">
+  <img src="./assets/readme/shelf-light.png" width="100%" alt="OpenComic Web 默认白色封面墙：展示多级画师目录、.tbn 封面、收藏状态与顶栏夜间模式开关">
+</p>
 
-也可以把只含密码的文件放到容器可读取的位置，然后在 `.env` 中设置 `AUTH_PASSWORD_FILE=/config/auth.password`。例如，可将文件放入 `opencomic-config` 卷。服务只去掉文件末尾的 CR 和 LF，保留空格与特殊字符。密码文件应只允许部署者和容器用户读取。
+### 夜间模式 · 混合目录与「网格大小」实时滑块
 
-Special characters such as `!@#$%^&*` are supported. Quote YAML values containing punctuation and use `$$` for a literal dollar sign in the Compose YAML. To bypass YAML escaping and Compose interpolation for the password itself, put it in a file readable inside the container and set `AUTH_PASSWORD_FILE=/config/auth.password`. Only final CR and LF characters are removed.
+<p align="center">
+  <img src="./assets/readme/shelf-dark.png" width="100%" alt="OpenComic Web 夜间模式：在混合目录中同时展示子目录与直属散图封面卡片，顶栏打开连续网格大小滑块">
+</p>
 
-## 使用 / Usage
+### 连续纵向阅读器 · 右键直设 `.tbn` 封面
 
-- 支持 JPG、JPEG、PNG、WebP、GIF、AVIF 和 BMP。扫描跳过隐藏项、符号链接、非图片文件和没有漫画图像的目录。混合目录可展开子目录，也可点「阅读本目录」阅读直属图片。
-- 漫画库顶栏的「网格视图」可以把封面尺寸调到 100–360 px，默认 180 px。「继续阅读」与「收藏夹」位于根目录，搜索框也会筛选混合目录内的散图卡片。
-- 阅读器默认请求原图。「弱网省流」启用后请求最大宽度 1600 px 的 WebP。鼠标滚轮保持连续滚动，左右方向键切换页面。向上滚动或移到窗口顶部可唤出工具栏，底部可跳转到同目录的相邻书籍。
-- Open folders via the cover wall and use breadcrumbs to go up. In mixed folders, use a loose-image card to open its page or **阅读本目录** to open the folder as a book. Reader scale, page gap, theme, lite mode and grid size stay in the current browser. Reading positions and favorites are stored on the server.
+<p align="center">
+  <img src="./assets/readme/reader-scroll.png" width="100%" alt="OpenComic Web 连续纵向卷轴阅读器：展示 30px 页间隔、顶栏阅读设置以及右键将图片设为本书或上级文件夹海报的菜单">
+</p>
 
-混合目录中的散图卡片可直接打开到对应页。右键点击散图或阅读器内的图片，可设为本目录或上层目录的封面、下载原图，或复制到剪贴板。按住 Shift 右键可使用浏览器菜单。复制图片需要浏览器支持并允许剪贴板访问。阅读设置里可以调整比例和页间隔。默认页间隔为 30 px，选择 0 px 可连续显示长图。
+## 核心特性
 
-## 封面 / Cover sidecars
+| 能力 | 说明 |
+| :--- | :--- |
+| **原样保留任意层级目录** | 完整映射 `画师 → 分类 → 子分组 → 单本散图` 等多层结构，面包屑逐级返回；自动忽略隐藏文件、`.txt` 及不含图片的纯音视频目录 |
+| **混合目录直属散图上墙** | 子目录与直属图片（如杂志封面）并存时，散图以 420 px WebP 卡片直接展示，左键直达对应页，右键即可设为封面 |
+| **双向兼容 `.tbn` 侧车封面** | 优先按真实文件魔数读取同级 `.tbn`（支持 JPEG / PNG / WebP）；阅读器或封面墙右键可一键写入本书或任意上级目录的 `.tbn`，与桌面版 OpenComic 互通 |
+| **严格写入边界** | 仅允许在漫画库内原子写入合法目标的 `.tbn` 侧车文件，拒绝路径穿越与符号链接逃逸，绝不修改或删除任何漫画原图与目录 |
+| **高颜值双主题与自由缩放** | 默认 OpenComic 白色风格，顶栏一键切换夜间模式；书架提供 `100–360 px` 连续网格滑块与一键复位 |
+| **精致纵向卷轴阅读** | 借鉴 eHunter 交互：细分页面比例（`40%`–`100%` / 适应屏宽 / 原宽 / `20%–200%` 自定义）、可调页间隔（默认 `30 px`，支持 `0 px` 无缝与 `0–300 px` 自定义）、自动续读与同目录上下本跳转 |
+| **远程与弱网加速** | 服务端基于 `libvips (sharp)` 生成并持久化缓存 WebP 缩略图；正文默认原图，支持一键切换「弱网省流」（1600 px WebP）与后四页预加载 |
+| **单账号安全鉴权** | 单账号登录 + 30 天签名 `HttpOnly` Cookie + 登录限速，保护全部 API 与图片路由，适合内网穿透与反代部署 |
+
+## 快速部署（Docker Compose）
+
+直接使用 GitHub Container Registry 预构建镜像（`linux/amd64`），无需本地编译：
+
+```yaml
+services:
+  opencomic-web:
+    image: ghcr.io/w-kun/opencomic-web:latest
+    container_name: opencomic-web
+    init: true
+    ports:
+      - "5080:5080"
+    environment:
+      TZ: Asia/Shanghai
+      PORT: "5080"
+      COMICS_DIR: /comics
+      CONFIG_DIR: /config
+      AUTH_USER: admin
+      # 请修改为你的登录密码；若密码包含 $，在 Docker Compose 中需写成 $$ 以避免变量插值
+      AUTH_PASSWORD: "change-this-password"
+      TRUST_PROXY: "false"   # 置于反代/内网穿透后可改为 "true"
+      COOKIE_SECURE: "false" # 全程 HTTPS 访问可改为 "true"
+    volumes:
+      - /path/to/your/comics:/comics
+      - ./config:/config
+    restart: unless-stopped
+```
+
+启动服务：
+
+```sh
+docker compose up -d
+```
+
+打开 `http://localhost:5080` 登录即可使用，首次启动会在后台增量扫描漫画库。
+
+> **权限提示**：容器默认以 `node`（UID 1000）运行。若宿主机漫画目录归属 `root` 且希望通过网页写回 `.tbn` 封面，请在 `docker-compose.yml` 中按需指定对应的 `user:`（例如 NAS 常见为 `user: "0:0"`）。
+
+<details>
+<summary>从源码自行构建与全部环境变量说明</summary>
+
+复制 `.env.example` 为 `.env`，设置 `COMICS_HOST_DIR` 与 `AUTH_PASSWORD` 后运行 `docker compose up -d --build`。
+
+| 环境变量 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `COMICS_HOST_DIR` | — | 仓库自带 `docker-compose.yml` 中的宿主机漫画库路径 |
+| `COMICS_DIR` | `/comics`（本地 `./comics`） | 容器内漫画库根目录 |
+| `CONFIG_DIR` | `/config`（本地 `./config`） | SQLite 数据库、会话密钥与 WebP 缓存目录（必须位于漫画库之外） |
+| `PORT` | `5080` | 服务监听端口 |
+| `AUTH_USER` | `admin` | 单账号登录用户名 |
+| `AUTH_PASSWORD` | `opencomic` | 单账号登录密码（使用默认值会在启动日志中警告） |
+| `AUTH_PASSWORD_FILE` | — | 可选，容器内纯文本密码文件路径，优先于 `AUTH_PASSWORD` |
+| `SESSION_SECRET` | 自动生成 | Cookie 签名密钥；留空时自动生成并持久化至 `CONFIG_DIR/session.secret` |
+| `TRUST_PROXY` | `false` | 处于可信反代之后时设为 `true`，正确识别转发协议 |
+| `COOKIE_SECURE` | `false` | 强制启用 HTTPS `Secure` Cookie |
+
+</details>
+
+## `.tbn` 侧车封面规范
 
 ```text
 comics/
@@ -51,16 +119,16 @@ comics/
     │   ├── 1.jpg
     │   ├── 2.jpg
     │   └── 10.jpg
-    └── Book 01.tbn
+    └── Book 01.tbn   # 与对应目录同级、同名，桌面版 OpenComic 同步识别
 ```
 
-`Book 01.tbn` 与 `Book 01/` 同级。服务端按图片内容识别已有 JPEG、PNG 或 WebP 侧车。缺少有效封面时，优先使用当前目录的首张漫画页，纯目录则向下寻找首图。阅读器的封面菜单可以把当前页保存为本书或上层目录的 JPEG 侧车。漫画库根本身没有可写侧车。
+- **读取顺序**：同级 `.tbn` 侧车（按图像字节自动识别 JPEG / PNG / WebP）→ 当前目录首张漫画页 → 子目录递归首图。
+- **写入方式**：在阅读器或混合目录散图卡片上**右键点击**（按住 `Shift + 右键` 保留浏览器原生菜单），选择「将图片设置为海报」或「将图片设置为另一个文件夹的海报」，服务端将以隐藏临时文件落盘并原子替换目标 `.tbn`，同时刷新 WebP 缩略图缓存。
+- **支持格式**：JPG、JPEG、PNG、WebP、GIF、AVIF、BMP（自然数字排序）。
 
-The reader writes a JPEG sidecar alongside an existing book or ancestor below the library root. It stages the cover as a temporary hidden file in the same directory and atomically replaces the sidecar. Comic pages and directories are never changed by the application. Sidecar naming and JPEG output are compatible with desktop OpenComic's sibling poster convention.
+## 本地开发
 
-## 本地开发 / Local development
-
-Requires Node.js 22. Point `COMICS_DIR` at a disposable fixture or a comic library, and point `CONFIG_DIR` at a separate writable directory.
+需要 Node.js 22：
 
 ```sh
 npm ci
@@ -71,8 +139,10 @@ npm run smoke
 npm start
 ```
 
-`npm run smoke` starts the compiled server on a temporary loopback port, serves the compiled SPA, exercises a four-level fixture with real HTTP, and removes that fixture on shutdown.
+`npm run smoke` 会在本地回环端口拉起生产构建，针对四层嵌套临时夹具执行完整 HTTP 冒烟验证并在退出时自动清理。
 
-## 开源许可 / Open source
+## 开源许可与致谢
 
-OpenComic Web 是受桌面版 OpenComic 启发的独立 MIT 项目。上游 OpenComic 以 GPL-3.0 发布。此仓库使用独立编写的 TypeScript、React 和 CSS 实现，并沿用兼容的同级封面文件约定。 [OpenComic 上游 / OpenComic upstream](https://github.com/ollm/OpenComic)
+- 本项目以 [MIT License](./LICENSE) 发布，全部前后端代码均为原创 TypeScript、React 与 CSS 实现。
+- 设计语言与 `.tbn` 侧车封面约定致敬桌面端开源项目 [OpenComic](https://github.com/ollm/OpenComic)（GPL-3.0）。
+- 纵向阅读器的细分比例与页间隔体验借鉴了 [eHunter](https://github.com/hanFengSan/eHunter) 的优秀思路。
