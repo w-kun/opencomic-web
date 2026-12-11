@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="420" height="64" viewBox="0 0 420 64"
+     role="img" aria-labelledby="title desc">
+  <title id="title">README made with beautify-github-readme</title>
+  <desc id="desc">Compact OpenComic Web styled signature badge linking to beautify-github-readme.</desc>
+
+  <defs>
+    <linearGradient id="badge-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#EDF1F5"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Card background (readable on both GitHub light and dark themes) -->
+  <rect x="1" y="1" width="418" height="62" rx="12" fill="url(#badge-bg)" stroke="#DCE2EA" stroke-width="2"/>
+
+  <!-- Left OpenComic Web project-native motif: mini 2:3 comic poster with .tbn bar -->
+  <g transform="translate(14 11)">
+    <rect x="0" y="0" width="30" height="42" rx="5" fill="#2C5D92"/>
+    <circle cx="19" cy="14" r="6" fill="#9DCAFF" opacity="0.35"/>
+    <rect x="5" y="27" width="16" height="3.5" rx="1.75" fill="#FFFFFF" opacity="0.9"/>
+    <rect x="5" y="33" width="10" height="3" rx="1.5" fill="#9DCAFF" opacity="0.85"/>
+    <rect x="0" y="39" width="20" height="3" rx="1" fill="#9DCAFF"/>
+  </g>
+
+  <!-- Text block -->
+  <text x="58" y="25" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="11.5" font-weight="700" fill="#656D76" letter-spacing="0.1em">README MADE WITH</text>
+  <text x="58" y="47" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif"
+        font-size="19" font-weight="700" fill="#1F2328">beautify-github-readme</text>
+
+  <!-- Right subtle outbound arrow cue -->
+  <g transform="translate(376 18)">
+    <rect x="0" y="0" width="28" height="28" rx="7" fill="#FFFFFF" stroke="#DCE2EA" stroke-width="1.5"/>
+    <path d="M10 18 L18 10 M11.5 10 H18 V16.5" fill="none" stroke="#2C5D92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

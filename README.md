@@ -141,6 +141,10 @@ npm start
 
 `npm run smoke` 会在本地回环端口拉起生产构建，针对四层嵌套临时夹具执行完整 HTTP 冒烟验证并在退出时自动清理。
 
+<p align="center">
+  <a href="https://github.com/oil-oil/beautify-github-readme"><img src="./assets/readme/made-with-beautify.svg" width="300" alt="README made with beautify-github-readme"></a>
+</p>
+
 ## 开源许可与致谢
 
 - 本项目以 [MIT License](./LICENSE) 发布，全部前后端代码均为原创 TypeScript、React 与 CSS 实现。

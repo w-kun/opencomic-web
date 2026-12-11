@@ -141,6 +141,10 @@ npm start
 
 `npm run smoke` launches the production bundle on an ephemeral loopback port, runs end-to-end HTTP checks against a four-level temporary fixture, and removes the fixture on shutdown.
 
+<p align="center">
+  <a href="https://github.com/oil-oil/beautify-github-readme"><img src="./assets/readme/made-with-beautify.svg" width="300" alt="README made with beautify-github-readme"></a>
+</p>
+
 ## License & Acknowledgements
 
 - Licensed under the [MIT License](./LICENSE). All backend, frontend, and styling code is written independently in TypeScript, React, and CSS.
