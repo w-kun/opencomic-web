@@ -1,152 +1,93 @@
 <p align="center">
-  <img src="./assets/readme/hero-zh.svg" width="100%" alt="OpenComic Web — 面向多层散图漫画库的轻量自托管 Web 书架与纵向阅读器">
+  <img src="./assets/readme/hero-zh.svg" width="100%" alt="OpenComic Web 自托管漫画书架，把 NAS 上的多级图片目录变成跨设备同步的封面墙">
 </p>
 
-<p align="center">
-  <strong>简体中文</strong> · <a href="./README.en.md">English</a>
-</p>
+**中文** | [English](README.en.md)
 
-<p align="center">
-  <a href="https://github.com/w-kun/opencomic-web/actions/workflows/ci-docker.yml"><img src="https://img.shields.io/github/actions/workflow/status/w-kun/opencomic-web/ci-docker.yml?branch=main&style=flat-square&label=CI%20%26%20Docker" alt="CI and Docker build status"></a>
-  <a href="https://github.com/w-kun/opencomic-web/pkgs/container/opencomic-web"><img src="https://img.shields.io/badge/ghcr.io-opencomic--web-2C5D92?style=flat-square&logo=docker&logoColor=white" alt="GHCR Docker Image"></a>
-  <img src="https://img.shields.io/badge/Node.js-22-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 22">
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-4B5563?style=flat-square" alt="MIT License"></a>
-</p>
+把 NAS 上的漫画目录挂到 **OpenComic Web**，就能在电脑上选书、在手机上接着读，散图不用打包，文件夹也不用重排。
 
----
+## 从书架读到单页
 
-**OpenComic Web** 是一款轻量、单容器部署的自托管 Web 漫画书架与纵向卷轴阅读器，专为**多层嵌套的散图漫画库**打造。
+**回到上次那本书。** 展开左侧导航，在任意子目录点「继续阅读」，就能回到上次停下的那一页。封面底边显示每本书读了多少。
 
-无需打包成 `.cbz`，也不用像传统媒体库那样把精心整理的画师与分类目录拍平为两层——直接挂载原目录即可在浏览器中享受接近桌面版 OpenComic 的清爽封面墙、双向兼容的 `.tbn` 侧车封面，以及针对远程/弱网环境优化的 WebP 缩略图与一键省流阅读。
+![浅色书架显示两行旅行画册、目录面包屑和《灯塔来信》第 5 页的续读横幅](./assets/readme/shelf-light.webp)
 
-## 界面预览
+**整页看，随时跳。** 宽屏默认适应屏高，小图保留原尺寸。左侧缩略图栏可折叠，拖动栏底的进度条或点击页码输入数字即可跳页。右上角的设置可以只对当前作品生效。
 
-### 浅色默认封面墙（OpenComic 白色风格）
+![桌面阅读器完整显示灯塔插画，左侧选中第 5 页，右侧展开阅读设置](./assets/readme/reader-scroll.webp)
 
-<p align="center">
-  <img src="./assets/readme/shelf-light.png" width="100%" alt="OpenComic Web 默认白色封面墙：展示多级画师目录、.tbn 封面、收藏状态与顶栏夜间模式开关">
-</p>
+**记得画面，忘了页码？** 纯图片目录达到 300 张时，默认先打开缩略图网格。点中那张图，就从该页开始读。
 
-### 夜间模式 · 混合目录与「网格大小」实时滑块
+![夜间模式下的 2000 张图片合集，可从网格选图或从第 369 页继续阅读](./assets/readme/gallery.webp)
 
-<p align="center">
-  <img src="./assets/readme/shelf-dark.png" width="100%" alt="OpenComic Web 夜间模式：在混合目录中同时展示子目录与直属散图封面卡片，顶栏打开连续网格大小滑块">
-</p>
+以上截图来自本地运行的中文版界面，使用专为演示绘制的原创画册。
 
-### 连续纵向阅读器 · 右键直设 `.tbn` 封面
+## 用 Docker 启动
 
-<p align="center">
-  <img src="./assets/readme/reader-scroll.png" width="100%" alt="OpenComic Web 连续纵向卷轴阅读器：展示 30px 页间隔、顶栏阅读设置以及右键将图片设为本书或上级文件夹海报的菜单">
-</p>
-
-## 核心特性
-
-| 能力 | 说明 |
-| :--- | :--- |
-| **原样保留任意层级目录** | 完整映射 `画师 → 分类 → 子分组 → 单本散图` 等多层结构，面包屑逐级返回；自动忽略隐藏文件、`.txt` 及不含图片的纯音视频目录 |
-| **混合目录直属散图上墙** | 子目录与直属图片（如杂志封面）并存时，散图以 420 px WebP 卡片直接展示，左键直达对应页，右键即可设为封面 |
-| **双向兼容 `.tbn` 侧车封面** | 优先按真实文件魔数读取同级 `.tbn`（支持 JPEG / PNG / WebP）；阅读器或封面墙右键可一键写入本书或任意上级目录的 `.tbn`，与桌面版 OpenComic 互通 |
-| **严格写入边界** | 仅允许在漫画库内原子写入合法目标的 `.tbn` 侧车文件，拒绝路径穿越与符号链接逃逸，绝不修改或删除任何漫画原图与目录 |
-| **高颜值双主题与自由缩放** | 默认 OpenComic 白色风格，顶栏一键切换夜间模式；书架提供 `100–360 px` 连续网格滑块与一键复位 |
-| **精致纵向卷轴阅读** | 借鉴 eHunter 交互：细分页面比例（`40%`–`100%` / 适应屏宽 / 原宽 / `20%–200%` 自定义）、可调页间隔（默认 `30 px`，支持 `0 px` 无缝与 `0–300 px` 自定义）、自动续读与同目录上下本跳转 |
-| **远程与弱网加速** | 服务端基于 `libvips (sharp)` 生成并持久化缓存 WebP 缩略图；正文默认原图，支持一键切换「弱网省流」（1600 px WebP）与后四页预加载 |
-| **单账号安全鉴权** | 单账号登录 + 30 天签名 `HttpOnly` Cookie + 登录限速，保护全部 API 与图片路由，适合内网穿透与反代部署 |
-
-## 快速部署（Docker Compose）
-
-直接使用 GitHub Container Registry 预构建镜像（`linux/amd64`），无需本地编译：
+预构建镜像适用于 `linux/amd64`。在漫画库之外新建一个部署目录，在其中创建 `password.txt`，第一行只写你的强密码，妥善保管这个文件。将以下内容保存为同目录下的 `compose.yaml`，把 `/path/to/comics` 换成漫画库的绝对路径。
 
 ```yaml
 services:
   opencomic-web:
     image: ghcr.io/w-kun/opencomic-web:latest
-    container_name: opencomic-web
-    init: true
+    restart: unless-stopped
     ports:
       - "5080:5080"
     environment:
-      TZ: Asia/Shanghai
-      PORT: "5080"
-      COMICS_DIR: /comics
-      CONFIG_DIR: /config
       AUTH_USER: admin
-      # 请修改为你的登录密码；若密码包含 $，在 Docker Compose 中需写成 $$ 以避免变量插值
-      AUTH_PASSWORD: "change-this-password"
-      TRUST_PROXY: "false"   # 置于反代/内网穿透后可改为 "true"
-      COOKIE_SECURE: "false" # 全程 HTTPS 访问可改为 "true"
+      AUTH_PASSWORD_FILE: /run/secrets/reader_password
     volumes:
-      - /path/to/your/comics:/comics
-      - ./config:/config
-    restart: unless-stopped
+      - /path/to/comics:/comics:ro
+      - ./password.txt:/run/secrets/reader_password:ro
+      - reader-data:/config
+volumes:
+  reader-data:
 ```
-
-启动服务：
 
 ```sh
 docker compose up -d
 ```
 
-打开 `http://localhost:5080` 登录即可使用，首次启动会在后台增量扫描漫画库。
-
-> **权限提示**：容器默认以 `node`（UID 1000）运行。若宿主机漫画目录归属 `root` 且希望通过网页写回 `.tbn` 封面，请在 `docker-compose.yml` 中按需指定对应的 `user:`（例如 NAS 常见为 `user: "0:0"`）。
-
 <details>
-<summary>从源码自行构建与全部环境变量说明</summary>
+<summary>也可以使用 docker run（同样需要先准备密码文件并替换路径）</summary>
 
-复制 `.env.example` 为 `.env`，设置 `COMICS_HOST_DIR` 与 `AUTH_PASSWORD` 后运行 `docker compose up -d --build`。
-
-| 环境变量 | 默认值 | 说明 |
-| :--- | :--- | :--- |
-| `COMICS_HOST_DIR` | — | 仓库自带 `docker-compose.yml` 中的宿主机漫画库路径 |
-| `COMICS_DIR` | `/comics`（本地 `./comics`） | 容器内漫画库根目录 |
-| `CONFIG_DIR` | `/config`（本地 `./config`） | SQLite 数据库、会话密钥与 WebP 缓存目录（必须位于漫画库之外） |
-| `PORT` | `5080` | 服务监听端口 |
-| `AUTH_USER` | `admin` | 单账号登录用户名 |
-| `AUTH_PASSWORD` | `opencomic` | 单账号登录密码（使用默认值会在启动日志中警告） |
-| `AUTH_PASSWORD_FILE` | — | 可选，容器内纯文本密码文件路径，优先于 `AUTH_PASSWORD` |
-| `SESSION_SECRET` | 自动生成 | Cookie 签名密钥；留空时自动生成并持久化至 `CONFIG_DIR/session.secret` |
-| `TRUST_PROXY` | `false` | 处于可信反代之后时设为 `true`，正确识别转发协议 |
-| `COOKIE_SECURE` | `false` | 强制启用 HTTPS `Secure` Cookie |
+```sh
+docker run -d --name opencomic-web --restart unless-stopped \
+  -p 5080:5080 -e AUTH_USER=admin \
+  -e AUTH_PASSWORD_FILE=/run/secrets/reader_password \
+  -v /path/to/comics:/comics:ro \
+  -v "$PWD/password.txt:/run/secrets/reader_password:ro" \
+  -v opencomic-data:/config \
+  ghcr.io/w-kun/opencomic-web:latest
+```
 
 </details>
 
-## `.tbn` 侧车封面规范
+打开 [http://localhost:5080](http://localhost:5080)（在其他设备上把 `localhost` 换成 NAS 主机名），用 `admin` 和设置的密码登录。首次扫描在后台进行，点开一本书后，阅读位置会自动保存。
 
-```text
-comics/
-└── Series/
-    ├── Book 01/
-    │   ├── 1.jpg
-    │   ├── 2.jpg
-    │   └── 10.jpg
-    └── Book 01.tbn   # 与对应目录同级、同名，桌面版 OpenComic 同步识别
-```
+- **账号与数据**　`AUTH_USER` 设置单个登录账号，`AUTH_PASSWORD_FILE` 优先于 `AUTH_PASSWORD`。保留挂到 `/config` 的数据卷，进度、收藏和偏好都在里面。两种启动方式使用不同的卷，切换时请复用原卷。
+- **目录权限**　容器默认用户（UID 1000）需要能读取密码文件和漫画库。示例只读挂载漫画库，可正常阅读和保存进度。要在网页上管理封面，仅去掉 `/comics` 后的 `:ro`，并授予相应父目录写权限。
+- **远程访问**　通过可信的 HTTPS 反向代理访问时，可启用 `TRUST_PROXY=true`。全程使用 HTTPS 时再设 `COOKIE_SECURE=true`。
 
-- **读取顺序**：同级 `.tbn` 侧车（按图像字节自动识别 JPEG / PNG / WebP）→ 当前目录首张漫画页 → 子目录递归首图。
-- **写入方式**：在阅读器或混合目录散图卡片上**右键点击**（按住 `Shift + 右键` 保留浏览器原生菜单），选择「将图片设置为海报」或「将图片设置为另一个文件夹的海报」，服务端将以隐藏临时文件落盘并原子替换目标 `.tbn`，同时刷新 WebP 缩略图缓存。
-- **支持格式**：JPG、JPEG、PNG、WebP、GIF、AVIF、BMP（自然数字排序）。
+## 按自己的习惯阅读
 
-## 本地开发
+### 保留目录和桌面版封面
 
-需要 Node.js 22：
+- 多级目录逐层汇总总页数和阅读进度。读完的作品自动退出续读列表，打开「显示已读完」即可找回。封面页数可从第 1–10 层中的任一层起显示，也可以只显示在最终单本上。
+- 与桌面版 OpenComic 共用同级同名的 `.tbn` 封面，例如 `灯塔来信/` 旁的 `灯塔来信.tbn`。右键图片可为本书或上级目录设海报，右键封面可更换或删除海报。库内写入和删除仅限侧车封面，原图和漫画目录不会被改写或删除。
+- 大合集网格只渲染视口附近的缩略图。可更改或关闭自动切换阈值，也可右键单本，临时选择打开方式或为该目录记住默认方式。
 
-```sh
-npm ci
-npm run typecheck
-npm test
-npm run build
-npm run smoke
-npm start
-```
+### 从 Windows 11 桌面到手机
 
-`npm run smoke` 会在本地回环端口拉起生产构建，针对四层嵌套临时夹具执行完整 HTTP 冒烟验证并在退出时自动清理。
+- **鼠标阅读**　`Ctrl + 滚轮` 只缩放漫画，`Alt + 滚轮` 逐页翻动，保留浏览器原生中键自动滚屏。到末页底部再向下滚，1 秒后进入同目录下一本，反向滚动即可取消。
+- **屏幕与配色**　左栏可折叠，封面随可用宽度自动调整。4K、2K、1080p 显示器、iPad 和手机按浏览器窗口宽度分档，手动尺寸分档记忆。浅色书架可搭配纯黑阅读背景，另有蓝、绿、红、黄四种强调色。
+- **换设备续读**　同一账号共享进度和偏好，目录和单本可单独设置。支持系统全屏的 iPad 可直接全屏。iPhone 浏览器无法全屏时自动进入沉浸阅读，轻触画面呼出顶栏退出。在 Safari 中「添加到主屏幕」后可从图标独立打开，隐藏浏览器工具栏。
+- **省流阅读**　可选原图、高清适屏（最大宽度 2400 px）或弱网省流（1600 px）。两档缩图使用 Lanczos3，配合 WebP 缓存和网页资源、较大 JSON 响应的 gzip 压缩，减少传输量。
 
 <p align="center">
   <a href="https://github.com/oil-oil/beautify-github-readme"><img src="./assets/readme/made-with-beautify.svg" width="300" alt="README made with beautify-github-readme"></a>
 </p>
 
-## 开源许可与致谢
+## 许可与致谢
 
-- 本项目以 [MIT License](./LICENSE) 发布，全部前后端代码均为原创 TypeScript、React 与 CSS 实现。
-- 设计语言与 `.tbn` 侧车封面约定致敬桌面端开源项目 [OpenComic](https://github.com/ollm/OpenComic)（GPL-3.0）。
-- 纵向阅读器的细分比例与页间隔体验借鉴了 [eHunter](https://github.com/hanFengSan/eHunter) 的优秀思路。
+[MIT 许可证](./LICENSE) · 书架和侧车封面约定借鉴 [OpenComic](https://github.com/ollm/OpenComic)，阅读比例与页间隔设置参考 [eHunter](https://github.com/hanFengSan/eHunter)。
