@@ -26,6 +26,9 @@ export interface Folder {
   parent: string | null;
   children: string[];
   pages: string[];
+  depth: number;
+  totalPages: number;
+  mtimeMs: number;
   firstImage?: string;
 }
 
@@ -55,10 +58,12 @@ export class Library {
     const visit = async (relative: string, parent: string | null): Promise<Folder | undefined> => {
       const directory = path.join(root, relative);
       let entries: Dirent[];
+      let mtimeMs: number;
       try {
         if (relative && path.relative(directory, await realpath(directory))) return;
         const info = await lstat(directory, { bigint: true });
         if (!info.isDirectory()) return;
+        mtimeMs = Number(info.mtimeMs);
         const stamp = [info.dev, info.ino, info.mtimeNs, info.ctimeNs].join(':');
         const previous = this.listings.get(relative);
         entries = previous?.stamp === stamp ? previous.entries : (await readdir(directory, { withFileTypes: true }))
@@ -71,7 +76,7 @@ export class Library {
       }
       const folder: Folder = {
         id: idFor(relative.split(path.sep).join('/')), name: relative ? path.basename(relative) : '漫画库',
-        relative, parent, children: [], pages: [],
+        relative, parent, mtimeMs, totalPages: 0, depth: relative ? relative.split(path.sep).length : 0, children: [], pages: [],
       };
       for (const entry of entries) {
         const child = path.join(relative, entry.name);
@@ -79,6 +84,8 @@ export class Library {
           const result = await visit(child, folder.id);
           if (result) {
             folder.children.push(result.id);
+            folder.totalPages += result.totalPages;
+            folder.mtimeMs = Math.max(folder.mtimeMs, result.mtimeMs);
             folder.firstImage ??= result.firstImage;
           }
         } else if (entry.isFile() && imageTypes[path.extname(entry.name).toLowerCase()]) {
@@ -86,6 +93,12 @@ export class Library {
         }
       }
       if (relative && !folder.pages.length && !folder.children.length) return;
+      folder.totalPages += folder.pages.length;
+      for (let i = 0; i < folder.pages.length; i += 16) {
+        const times = await Promise.all(folder.pages.slice(i, i + 16).map(async page =>
+          (await lstat(path.join(root, page))).mtimeMs));
+        folder.mtimeMs = Math.max(folder.mtimeMs, ...times);
+      }
       folder.firstImage = folder.pages[0] ?? folder.firstImage;
       next.set(folder.id, folder);
       this.status.indexed = next.size;
@@ -146,6 +159,15 @@ export class Library {
     const relative = book.pages[page];
     if (!relative) throw new HttpError(404, 'Page not found');
     const bytes = await jpeg(await this.safeFile(relative));
+    await this.updateSidecar(target, bytes);
+  }
+
+  async deleteCover(target: Folder) {
+    if (!target.relative || this.get(target.id) !== target) throw new HttpError(400, 'Invalid cover target');
+    await this.updateSidecar(target);
+  }
+
+  private async updateSidecar(target: Folder, bytes?: Buffer) {
     const directory = path.join(this.root, target.relative);
     const sidecar = directory + '.tbn';
     const parent = path.dirname(directory);
@@ -179,6 +201,15 @@ export class Library {
         if (await realpath(descriptor) !== parent) throw new HttpError(403, 'Cover directory changed');
         staging = path.join(descriptor, temporaryName);
         destination = path.join(descriptor, path.basename(sidecar));
+      }
+      if (!bytes) {
+        await verify();
+        const current = await lstat(parent);
+        if (current.ino !== parentIdentity.ino || current.dev !== parentIdentity.dev) throw new HttpError(403, 'Cover directory changed');
+        await unlink(destination).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        return;
       }
       const file = await open(staging, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY);
       created = true;

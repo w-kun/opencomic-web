@@ -1,3 +1,4 @@
+import { defaults, validSettings, type Settings } from './prefs.js';
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -26,6 +27,13 @@ export interface Card {
   children: number;
   revision: number;
   favorite: boolean;
+  crumbs: { id: string; name: string }[];
+  depth: number;
+  totalPages: number;
+  mtimeMs: number;
+  lastReadAt: number;
+  readPages: number;
+  completed: boolean;
   progress?: { page: number; offset: number };
 }
 export interface FolderView {
@@ -35,6 +43,7 @@ export interface FolderView {
   targets: BookView['targets'];
   items: Card[];
   recent: Card[];
+  resume?: Card;
   favorites: { card: Card; kind: Kind }[];
 }
 export interface BookView {
@@ -92,11 +101,34 @@ export async function createApp(options: Options) {
   const brief = ({ id, name }: Folder) => ({ id, name });
   const coverTargets = (folder: Folder) => library.ancestors(folder)
     .filter(ancestor => ancestor.parent !== null).reverse().map(brief);
-  const card = (folder: Folder, favorites: Set<string>, kind: Kind = 'book'): Card => ({
-    ...brief(folder), children: folder.children.length, pages: folder.pages.length,
-    revision: revisions.get(folder.id) ?? 0,
-    favorite: favorites.has(folder.id + ':' + kind), progress: store.progress(folder.id),
-  });
+  function snapshot() {
+    const progress = store.recent();
+    const byId = new Map(progress.map(row => [row.id, row]));
+    const sums = new Map<string, { readPages: number; lastReadAt: number; latest: Folder }>();
+    for (const row of progress) {
+      const book = library.folders.get(row.id);
+      if (!book?.pages.length) continue;
+      row.page = Math.min(row.page, book.pages.length - 1);
+      for (const ancestor of library.ancestors(book)) {
+        const sum = sums.get(ancestor.id) ?? { readPages: 0, lastReadAt: row.updated, latest: book };
+        sum.readPages += row.page + 1;
+        sums.set(ancestor.id, sum);
+      }
+    }
+    const card = (folder: Folder, favorites: Set<string>, kind: Kind = 'book'): Card => {
+      const sum = sums.get(folder.id);
+      const readPages = sum?.readPages ?? 0;
+      return {
+        ...brief(folder), children: folder.children.length, pages: folder.pages.length,
+        depth: folder.depth, totalPages: folder.totalPages, mtimeMs: folder.mtimeMs,
+        crumbs: library.ancestors(folder).map(brief), readPages, lastReadAt: sum?.lastReadAt ?? 0,
+        completed: readPages > 0 && readPages === folder.totalPages,
+        revision: revisions.get(folder.id) ?? 0,
+        favorite: favorites.has(folder.id + ':' + kind), progress: byId.get(folder.id),
+      };
+    };
+    return { card, sums, progress };
+  }
   const favoriteSet = () => new Set(store.favorites().map(({ id, kind }) => id + ':' + kind));
   const bookFor = (id: string) => {
     const book = library.get(id);
@@ -113,13 +145,16 @@ export async function createApp(options: Options) {
   app.get<{ Params: { id: string } }>('/api/folders/:id', async ({ params }): Promise<FolderView> => {
     const folder = library.get(params.id);
     const favorites = favoriteSet();
+    const { card, sums, progress } = snapshot();
+    const latest = sums.get(folder.id)?.latest;
     const home = !folder.parent;
     return {
       card: card(folder, favorites, 'folder'), crumbs: library.ancestors(folder).map(brief),
       looseImages: folder.children.length ? folder.pages.map((file, index) => ({ index, name: path.basename(file) })) : [],
       targets: folder.pages.length ? coverTargets(folder) : [],
       items: folder.children.map(id => { const child = library.get(id); return card(child, favorites, child.children.length ? 'folder' : 'book'); }),
-      recent: home ? store.recent().flatMap(({ id }) => {
+      resume: latest && card(latest, favorites),
+      recent: home ? progress.flatMap(({ id }) => {
         const item = library.folders.get(id);
         return item?.pages.length ? [card(item, favorites)] : [];
       }) : [],
@@ -135,7 +170,7 @@ export async function createApp(options: Options) {
     const siblings = parent.children.map(id => library.get(id)).filter(folder => folder.pages.length);
     const index = siblings.indexOf(book);
     return {
-      card: card(book, favoriteSet()), parent: parent.id,
+      card: snapshot().card(book, favoriteSet()), parent: parent.id,
       targets: coverTargets(book),
       previous: index > 0 ? brief(siblings[index - 1]) : undefined,
       next: index >= 0 && siblings[index + 1] ? brief(siblings[index + 1]) : undefined,
@@ -152,7 +187,7 @@ export async function createApp(options: Options) {
       reply.header('Content-Disposition', "attachment; filename*=UTF-8''" + encoded);
       return images.send(request, reply, file, 'original');
     }
-    const mode = request.query.mode === 'thumb' ? 'thumbs' : request.query.mode === 'lite' ? 'pages' : 'original';
+    const mode = request.query.mode === 'thumb' ? 'thumbs' : request.query.mode === 'lite' ? 'pages' : request.query.mode === 'hd' ? 'hd' : 'original';
     return images.send(request, reply, file, mode);
   });
   app.post<{ Params: { id: string; index: string }; Body: { targetId: string } }>('/api/books/:id/pages/:index/cover', async request => {
@@ -179,6 +214,49 @@ export async function createApp(options: Options) {
     store.favorite(folder.id, kind, enabled);
     return { ok: true };
   });
+
+  app.delete<{ Params: { id: string } }>('/api/folders/:id/cover', async request => {
+    if (request.body !== undefined || Object.keys(request.query as object).length) throw new HttpError(400, 'Unexpected cover path');
+    const folder = library.get(request.params.id);
+    await library.deleteCover(folder);
+    revisions.set(folder.id, ++revision);
+    return { revision };
+  });
+  app.delete<{ Params: { id: string } }>('/api/books/:id/progress', async request => {
+    store.mark([bookFor(request.params.id)], false);
+    return { ok: true };
+  });
+  app.post<{ Params: { id: string }; Body: { read: boolean; recursive?: boolean } }>('/api/folders/:id/read-state', async request => {
+    const { read, recursive = true } = request.body ?? {};
+    if (typeof read !== 'boolean' || typeof recursive !== 'boolean') throw new HttpError(400, 'Invalid read state');
+    const books: Folder[] = [];
+    function collect(folder: Folder) {
+      if (folder.pages.length) books.push(folder);
+      if (recursive) for (const id of folder.children) collect(library.get(id));
+    }
+    collect(library.get(request.params.id));
+    store.mark(books, read);
+    return { count: books.length };
+  });
+  app.get('/api/prefs', async () => store.prefs() ?? {});
+  app.put<{ Body: { global?: Partial<Settings>; overrides?: Record<string, Partial<Settings> | null> } }>(
+    '/api/prefs', { bodyLimit: 1024 * 1024 }, async request => {
+      const { global = {}, overrides = {} } = request.body ?? {};
+      if (!request.body || typeof request.body !== 'object' || Array.isArray(request.body)
+        || Object.keys(request.body).some(k => !['global','overrides'].includes(k))
+        || !validSettings(global) || !overrides || typeof overrides !== 'object' || Array.isArray(overrides))
+        throw new HttpError(400, 'Invalid preferences');
+      const prefs = store.prefs() ?? { global: { ...defaults }, overrides: {} };
+      Object.assign(prefs.global, global);
+      for (const [id, patch] of Object.entries(overrides)) {
+        if (!/^[a-zA-Z0-9_-]{43}$/.test(id) || (patch !== null && !validSettings(patch)))
+          throw new HttpError(400, 'Invalid override');
+        if (patch === null) delete prefs.overrides[id];
+        else prefs.overrides[id] = { ...prefs.overrides[id], ...patch };
+      }
+      store.setPrefs(prefs);
+      return prefs;
+    });
 
   if (options.web) {
     await app.register(staticFiles, { root: options.web });

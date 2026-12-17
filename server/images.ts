@@ -34,7 +34,7 @@ export async function validateImage(source: string) {
   if (format !== 'jpeg' && format !== 'png' && format !== 'webp') throw new Error('Unsupported sidecar format');
 }
 export async function coverJpeg(source: string) {
-  return (await decoder(source)).autoOrient().resize({ width: 1200, withoutEnlargement: true })
+  return (await decoder(source)).autoOrient().resize({ width: 1200, kernel: 'lanczos3', withoutEnlargement: true })
     .flatten({ background: '#ffffff' }).jpeg({ quality: 80 }).toBuffer();
 }
 
@@ -43,7 +43,7 @@ export class Images {
   private cleanup: Promise<void> = Promise.resolve();
   constructor(private config: string, private maxPageBytes = 1024 ** 3) {}
 
-  async send(request: FastifyRequest, reply: FastifyReply, source: string, mode: 'original' | 'thumbs' | 'pages', revision = 0) {
+  async send(request: FastifyRequest, reply: FastifyReply, source: string, mode: 'original' | 'thumbs' | 'pages' | 'hd', revision = 0) {
     const info = await stat(source, { bigint: true });
     const key = createHash('sha256').update(JSON.stringify([
       'v1', mode, source, String(info.mtimeNs), String(info.ctimeNs), String(info.size), revision,
@@ -57,7 +57,7 @@ export class Images {
       return reply.type(imageTypes[path.extname(source).toLowerCase()])
         .header('Content-Length', String(info.size)).send(createReadStream(source));
     }
-    const directory = path.join(this.config, 'cache', mode);
+    const directory = path.join(this.config, 'cache', mode === 'hd' ? 'pages' : mode);
     const file = path.join(directory, key + '.webp');
     if (!await stat(file).catch(() => null)) {
       let work = this.pending.get(file);
@@ -73,17 +73,17 @@ export class Images {
       await this.convert(source, directory, file, mode);
       bytes = await readFile(file);
     }
-    if (mode === 'pages') {
+    if (mode !== 'thumbs') {
       this.cleanup = this.cleanup.then(() => this.prune(directory)).catch(() => {});
     }
     return reply.type('image/webp').send(bytes);
   }
 
-  private async convert(source: string, directory: string, file: string, mode: 'thumbs' | 'pages') {
+  private async convert(source: string, directory: string, file: string, mode: 'thumbs' | 'pages' | 'hd') {
     await mkdir(directory, { recursive: true });
     const temporary = path.join(directory, randomUUID() + '.tmp');
     const bytes = await (await decoder(source)).autoOrient()
-      .resize({ width: mode === 'thumbs' ? 420 : 1600, withoutEnlargement: mode === 'pages' })
+      .resize({ width: mode === 'thumbs' ? 420 : mode === 'hd' ? 2400 : 1600, kernel: 'lanczos3', withoutEnlargement: mode !== 'thumbs' })
       .webp({ quality: mode === 'thumbs' ? 82 : 80 }).toBuffer();
     try {
       await writeFile(temporary, bytes, { flag: 'wx' });

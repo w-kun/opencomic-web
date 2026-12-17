@@ -10,6 +10,7 @@ export class Store {
     this.db = new Database(filename);
     this.db.pragma('journal_mode = WAL');
     this.db.exec(`
+      CREATE TABLE IF NOT EXISTS prefs (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS progress (
         id TEXT PRIMARY KEY, page INTEGER NOT NULL, offset REAL NOT NULL, updated INTEGER NOT NULL
       );
@@ -27,6 +28,25 @@ export class Store {
       ON CONFLICT(id) DO UPDATE SET page=excluded.page, offset=excluded.offset, updated=excluded.updated`)
       .run(id, page, offset, Date.now());
   }
+  prefs() {
+    const row = this.db.prepare('SELECT data FROM prefs WHERE id=1').get() as { data: string } | undefined;
+    return row ? JSON.parse(row.data) as import('./prefs.js').Preferences : null;
+  }
+
+  setPrefs(value: import('./prefs.js').Preferences) {
+    this.db.prepare('INSERT OR REPLACE INTO prefs VALUES (1, ?)').run(JSON.stringify(value));
+  }
+
+  mark(books: { id: string; pages: string[] }[], read: boolean) {
+    const clear = this.db.prepare('DELETE FROM progress WHERE id=?');
+    this.db.transaction(() => {
+      for (const book of books) {
+        if (read) this.save(book.id, book.pages.length - 1, 0);
+        else clear.run(book.id);
+      }
+    })();
+  }
+
   favorite(id: string, kind: Kind, enabled: boolean) {
     const sql = enabled ? 'INSERT OR IGNORE INTO favorites VALUES (?, ?)' : 'DELETE FROM favorites WHERE id = ? AND kind = ?';
     this.db.prepare(sql).run(id, kind);

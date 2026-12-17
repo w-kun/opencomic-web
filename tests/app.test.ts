@@ -226,3 +226,71 @@ test('configuration pointing into the library is rejected before any write', asy
   await assert.rejects(createApp({ ...data, ...credentials, config: path.join(data.comics, 'config') }), /outside COMICS_DIR/);
   assert.ok(!(await readdir(data.comics)).includes('config'));
 });
+
+test('subtree totals include loose pages once and reflect read state and resume immediately', async context => {
+  const { app, headers, folder, root, series, book } = await setup(context);
+  assert.equal(root.items[0].totalPages, 5);
+  assert.equal(book.depth, 4);
+  assert.ok(root.items[0].mtimeMs >= book.mtimeMs && book.mtimeMs > 0);
+  const mark = (id: string, read: boolean, recursive = true) => app.inject({
+    method: 'POST', url: '/api/folders/' + id + '/read-state', headers, payload: { read, recursive },
+  });
+  assert.equal((await mark(book.id, true)).json().count, 1);
+  const home = await folder('root');
+  assert.equal(home.items[0].readPages, 3);
+  assert.ok(home.items[0].lastReadAt > 0);
+  assert.deepEqual(home.recent[0].crumbs, book.crumbs);
+  assert.equal((await folder(series.card.id)).resume?.id, book.id);
+  assert.equal((await mark(series.card.id, true)).json().count, 3);
+  assert.equal((await folder('root')).card.completed, true);
+  await app.inject({ method: 'DELETE', url: '/api/books/' + book.id + '/progress', headers });
+  assert.equal((await folder('root')).card.readPages, 2);
+  await mark(series.card.id, false, false);
+  assert.equal((await folder('root')).card.readPages, 1);
+  await mark(series.card.id, false);
+  assert.equal((await folder('root')).resume, undefined);
+});
+
+test('delete only the intended regular sidecar and invalidate cover', async context => {
+  const { app, data, headers, get, book } = await setup(context);
+  const remove = (id: string) => app.inject({ method: 'DELETE', url: '/api/folders/' + id + '/cover', headers });
+  const old = await get('/thumb/' + book.id);
+  assert.equal((await remove('root')).statusCode, 400);
+  assert.equal((await remove('unknown')).statusCode, 404);
+  assert.equal((await remove(book.id)).statusCode, 200);
+  await assert.rejects(lstat(data.book + '.tbn'), { code: 'ENOENT' });
+  assert.notEqual((await get('/thumb/' + book.id)).headers.etag, old.headers.etag);
+  await symlink(data.otherBook, data.book + '.tbn', 'junction');
+  assert.equal((await remove(book.id)).statusCode, 403);
+  for (const [image, bytes] of data.files) assert.deepEqual(await readFile(image), bytes);
+});
+
+test('prefs persist, merge partial updates and inherit in path order', async context => {
+  const { app, data, headers, get, series, book, servers } = await setup(context);
+  const { resolveSettings } = await import('../server/prefs.js');
+  const put = (payload: object) => app.inject({ method: 'PUT', url: '/api/prefs', headers, payload });
+  assert.deepEqual((await get('/prefs')).json(), {});
+  assert.equal((await put({ global: { preload: 11 } })).statusCode, 400);
+  assert.equal((await put({ overrides: { bad: {} } })).statusCode, 400);
+  await put({ global: { theme: 'dark' }, overrides: { [series.card.id]: { gap: '30', open: 'gallery' } } });
+  const prefs = (await put({ overrides: { [book.id]: { gap: '0' } } })).json();
+  assert.equal(resolveSettings(prefs, book.crumbs).gap, '0');
+  assert.equal(resolveSettings(prefs, book.crumbs).open, 'gallery');
+  await put({ overrides: { [book.id]: null } });
+  await app.close();
+  servers.pop();
+  const reopened = await createApp({ ...data, ...credentials });
+  servers.push(reopened);
+  const saved = (await reopened.inject({ url: '/api/prefs', headers })).json();
+  assert.equal(saved.global.theme, 'dark');
+  assert.equal(resolveSettings(saved, book.crumbs).gap, '30');
+});
+
+test('HD and lite have independent cache keys and dimensions', async context => {
+  const { data, get, book } = await setup(context);
+  await sharp({ create: { width: 3000, height: 100, channels: 3, background: 'blue' } }).jpeg().toFile(path.join(data.book, '2.jpg'));
+  const url = '/books/' + book.id + '/pages/1?mode=';
+  for (const [mode, width] of [['hd',2400],['lite',1600]]) {
+    assert.equal((await sharp((await get(url + mode)).rawPayload).metadata()).width, width);
+  }
+});
