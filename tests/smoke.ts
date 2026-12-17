@@ -18,9 +18,21 @@ try {
     assert.deepEqual(await (await request('/api/health')).json(), { ok: true });
     const spa = await request('/', { headers: { accept: 'text/html' } });
     assert.equal(spa.status, 200);
-    const asset = (await spa.text()).match(/src="([^"]+\.js)"/)?.[1];
-    assert.ok(asset);
-    assert.equal((await request(asset)).status, 200);
+    const html = await spa.text();
+    const assets = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)];
+    assert.ok(assets.length >= 2);
+    for (const [, asset] of assets) {
+      const compressed = await request(asset, { headers: { 'Accept-Encoding': 'gzip' } });
+      const plain = await request(asset, { headers: { 'Accept-Encoding': 'identity' } });
+      assert.equal(compressed.headers.get('content-encoding'), 'gzip');
+      assert.match(compressed.headers.get('cache-control') ?? '', /immutable/);
+      assert.match(compressed.headers.get('vary') ?? '', /accept-encoding/i);
+      assert.equal(plain.headers.get('content-encoding'), null);
+      assert.ok((await compressed.text()) === (await plain.text()));
+      console.log(asset, plain.headers.get('content-length'), '->', compressed.headers.get('content-length'));
+    }
+    assert.doesNotMatch(spa.headers.get('cache-control') ?? '', /immutable/);
+    assert.equal((await (await request('/manifest.json')).json()).display, 'standalone');
 
     const login = await request('/api/auth/login', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(credentials),

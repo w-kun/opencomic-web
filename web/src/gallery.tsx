@@ -26,7 +26,7 @@ export function Gallery({ id, count, size, columns, open }: {
     paddingTop: first * pitch, gridAutoRows: pitch+'px' }}>
     {Array.from({length:Math.min(count-start, rows*columns)}, (_,i) => i+start).map(index =>
       <a key={index} href={bookUrl(id,index)} onContextMenu={e => open(e,index)}>
-        <div style={{height:pitch-42}}><img src={pageUrl(id,index,'thumb')} loading="lazy" alt={'第 ' + (index+1) + ' 页'}/></div>{index+1}
+        <div style={{height:pitch-42}}><img loading="lazy" decoding="async" src={pageUrl(id,index,'thumb')} alt={'第 ' + (index+1) + ' 页'}/></div>{index+1}
       </a>)}
   </div>;
 }

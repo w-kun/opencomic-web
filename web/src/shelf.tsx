@@ -220,7 +220,7 @@ export function Shelf({ id, mode, notify, logout }: {
         <Gallery size={layout.size} columns={layout.columns} id={view.card.id} count={view.card.pages} open={imageMenu.open}/>
       </> : <>
       {resume && !root && section==='all' && <a className="resume" href={bookUrl(resume.id)}>
-        <img src={thumbUrl(resume.id,resume.revision)} alt=""/><div><strong>继续阅读 · {resume.progress!.page+1} / {resume.pages}</strong><p>{pathLabel(resume)}</p></div>
+        <img loading="lazy" decoding="async" src={thumbUrl(resume.id,resume.revision)} alt=""/><div><strong>继续阅读 · {resume.progress!.page+1} / {resume.pages}</strong><p>{pathLabel(resume)}</p></div>
       </a>}
       {view && section==='all' && view.card.pages>0 && <div className="loose"><a className="primary" href={bookUrl(view.card.id)+'?gallery=1'}>阅读本目录 · {view.card.pages} 页</a></div>}
       {view && !matches.length && !looseImages.length && <p className="message">暂无内容</p>}
@@ -231,7 +231,7 @@ export function Shelf({ id, mode, notify, logout }: {
         {view && looseImages.map(image => <article className="poster loose-image-card" key={image.index}>
           <a href={bookUrl(view.card.id, image.index)} title={image.name} onContextMenu={event => imageMenu.open(event, image.index)}>
             <div className="poster-image">
-              <img src={pageUrl(view.card.id, image.index, 'thumb')} alt="" loading="lazy" />
+              <img loading="lazy" decoding="async" src={pageUrl(view.card.id, image.index, 'thumb')} alt="" />
             </div>
             <div className="poster-copy"><h2>{image.name}</h2></div>
           </a>
@@ -256,7 +256,7 @@ function Poster({ item, href, recent, onMenu, onFavorite }: { item: Item; href:s
   return <article className={'poster'+(p.fadeCompleted && read===total?' completed':'')} onContextMenu={onMenu}>
     <a href={href} title={pathLabel(card)}>
       <div className="poster-image">
-        {missing ? <BookOpen size={36}/> : <img src={thumbUrl(card.id,card.revision)} alt="" loading="lazy" onError={()=>setMissing(true)}/>}
+        {missing ? <BookOpen size={36}/> : <img loading="lazy" decoding="async" src={thumbUrl(card.id,card.revision)} alt="" onError={()=>setMissing(true)}/>}
         {visible && <span className="counter">{read} / {total}</span>}
         {p.bar && read>0 && <div className="progress-line"><i style={{width:read/total*100+'%'}}/></div>}
       </div>

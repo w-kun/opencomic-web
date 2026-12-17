@@ -3,6 +3,7 @@ import { lstat, mkdir, readFile, readdir, symlink, unlink, utimes, writeFile } f
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import sharp from 'sharp';
+import { gunzipSync } from 'node:zlib';
 import { createApp, type BookView, type FolderView } from '../server/app.js';
 import { credentials, fixture, waitForScan } from './fixture.js';
 
@@ -367,4 +368,17 @@ test('closed image responses do not start conversion or send a payload', async c
   }
   await images.close();
   await assert.rejects(lstat(path.join(data.config,'cache','thumbs')), {code:'ENOENT'});
+});
+
+test('large JSON negotiates gzip without changing private cache policy or image bytes', async context => {
+  const { app, headers, series, book } = await setup(context);
+  const request = (encoding: string, url = '/api/folders/' + series.card.id) =>
+    app.inject({ url, headers: { ...headers, 'accept-encoding': encoding } });
+  const response = await request('br, gzip');
+  assert.equal(response.headers['content-encoding'], 'gzip');
+  assert.equal(response.headers.vary, 'Accept-Encoding');
+  assert.equal(response.headers['cache-control'], 'no-store');
+  assert.deepEqual(JSON.parse(gunzipSync(response.rawPayload).toString()), series);
+  assert.equal((await request('gzip;q=0, *')).headers['content-encoding'], undefined);
+  assert.equal((await request('gzip', '/api/thumb/' + book.id)).headers['content-encoding'], undefined);
 });

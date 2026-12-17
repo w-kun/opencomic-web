@@ -50,7 +50,8 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
   const p = resolveSettings(prefs, crumbs);
   const [scope,select] = useState(crumbs.findLast(c => Object.keys(prefs.overrides[c.id] ?? {}).some(key => key !== 'open'))?.id ?? '');
   const [wide,resize] = useState(innerWidth >= 1024);
-  const [full,setFull] = useState(!!document.fullscreenElement);
+  const [display,setDisplay] = useState<'window'|'native'|'immersive'>(document.fullscreenElement ? 'native' : 'window');
+  const full = display !== 'window';
   const [edge,setEdge] = useState('');
   const [pending,setPending] = useState('');
   const [mobileSide,toggle] = useState(false);
@@ -88,7 +89,7 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
     const element = stack.current?.children[index] as HTMLElement | undefined;
     if (!element) return;
     const bounds = element.getBoundingClientRect();
-    const compensation = offset === 0 ? (document.fullscreenElement ? 0 : 48) : focusPoint();
+    const compensation = offset === 0 ? (stack.current?.closest('.immersive') ? 0 : 48) : focusPoint();
     window.scrollTo({top:Math.max(0, window.scrollY + bounds.top + bounds.height * offset - compensation),behavior:smooth?'smooth':'instant'});
     lastY.current = window.scrollY;
   }
@@ -112,7 +113,7 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
         if (!pages) return;
         const focus = current.current.page;
         let first = focus, last = focus;
-        const top = document.fullscreenElement ? 0 : 48;
+        const top = stack.current?.closest('.immersive') ? 0 : 48;
         while (first > 0 && pages[first-1].getBoundingClientRect().bottom > top && pages[first-1].getBoundingClientRect().top < innerHeight) first--;
         while (last+1 < total && pages[last+1].getBoundingClientRect().top < innerHeight && pages[last+1].getBoundingClientRect().bottom > top) last++;
         const from = Math.max(0,first-p.preload);
@@ -149,9 +150,9 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
   }
   useEffect(() => {
     document.title = crumbs.map(c=>c.name).join(' › ');
-    function screen() { setFull(!!document.fullscreenElement); setEdge(''); }
+    function screen() { setDisplay(document.fullscreenElement ? 'native' : 'window'); setEdge(''); }
     function move(e:PointerEvent) {
-      if (!document.fullscreenElement) return;
+      if (e.pointerType !== 'mouse' || !stack.current?.closest('.immersive')) return;
       setEdge(old=>e.clientY<8?'top':e.clientX<8?'left':old==='top' && e.clientY<55 || old==='left' && e.clientX<192 ? old : '');
     }
     function size() { resize(innerWidth>=1024); }
@@ -327,6 +328,30 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
   const widthValue = width.replace('custom:', '');
   const gapValue = Number(gap.replace('custom:', ''));
   const back = requested !== undefined || location.hash.includes('gallery=1') ? id : book.parent;
+  async function toggleFullscreen() {
+    setEdge('');
+    toggle(false);
+    if (document.fullscreenElement) {
+      try { await document.exitFullscreen(); } catch { notify('无法退出系统全屏'); }
+      return;
+    }
+    if (full) { setDisplay('window'); return; }
+    // Some browsers expose the method but reject it or resolve without entering fullscreen.
+    try {
+      if (document.fullscreenEnabled !== false) await document.documentElement.requestFullscreen?.();
+    } catch { /* use the in-page fallback below */ }
+    if (!stack.current) return;
+    if (document.fullscreenElement) { setDisplay('native'); return; }
+    setDisplay('immersive');
+    try {
+      if (localStorage.getItem('immersive-hint')) return;
+      localStorage.setItem('immersive-hint','1');
+    } catch { /* Storage can be unavailable in private browsing. */ }
+    notify(/iPhone|iPod/.test(navigator.userAgent)
+      ? 'iPhone 浏览器不支持系统全屏，已切换沉浸阅读。添加到主屏幕可隐藏浏览器工具栏。'
+      : '已切换沉浸阅读，轻触画面可呼出顶栏退出。');
+  }
+
   const hide = full ? edge !== 'top' : !p.locked && hidden;
   return <div className={'reading '+p.background+(full?' immersive':'')+(sidebar && !full && wide?' with-side':'')}>
     <header className={'topbar reader-bar' + (hide && !menu ? ' reader-bar-hidden' : '')}>
@@ -349,7 +374,7 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
           <button title="锁定顶栏" aria-pressed={p.locked} onClick={()=>change({locked:!p.locked})}><Pin/></button>
         </div>
         <ReaderSettings crumbs={crumbs} scope={scope} select={select}/>
-        <button className="icon-button" title="全屏" onClick={()=>void (full?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>notify('无法切换全屏'))}>{full?<Minimize/>:<Maximize/>}</button>
+        <button className="icon-button" title={display === 'immersive' ? '退出沉浸' : full ? '退出全屏' : '全屏'} onClick={toggleFullscreen}>{full?<Minimize/>:<Maximize/>}</button>
         <button className="icon-button" aria-label={book.card.favorite ? '取消收藏' : '收藏本书'} aria-pressed={book.card.favorite}
           onClick={() => void favorite()}><Heart fill={book.card.favorite ? 'currentColor' : 'none'} /></button>
         {coverAction}
@@ -369,7 +394,9 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
       </footer>
     </aside>}
     {pending && <div className="toast countdown">{pending} · 反向滚动取消</div>}
-    <main className="reader-main">
+    <main className="reader-main" onClick={event => {
+      if (full && !(event.target as Element).closest('button,a,input')) setEdge(old => old === 'top' ? '' : 'top');
+    }}>
       <div ref={stack} className={'page-stack width-'+width+(p.limit?' limit':'')}
         style={{ '--page-width': /^\d+$/.test(widthValue) ? widthValue+'%' : '100%', '--page-gap':gapValue+'px','--zoom':p.zoom } as CSSProperties}>
         {pageBoxes}

@@ -1,12 +1,16 @@
 import { defaults, mergeGlobal, validSettings, type Settings } from './prefs.js';
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import Fastify from 'fastify';
 import staticFiles from '@fastify/static';
 import { getSecret, registerAuth } from './auth.js';
 import { coverJpeg, Images } from './images.js';
 import { type Folder, HttpError, Library, strictlyInside } from './library.js';
 import { type Kind, Store } from './store.js';
+
+const compress = promisify(gzip);
 
 export interface Options {
   comics: string;
@@ -84,6 +88,18 @@ export async function createApp(options: Options) {
   }
 
   const app = Fastify({ trustProxy: options.trustProxy, logger: options.logger, bodyLimit: 32 * 1024 });
+  app.addHook('onSend', async (request, reply, payload) => {
+    if (!request.url.startsWith('/api/') || typeof payload !== 'string' ||
+        !String(reply.getHeader('content-type')).startsWith('application/json') ||
+        reply.hasHeader('content-encoding') || Buffer.byteLength(payload) < 512) return payload;
+    reply.header('Vary', 'Accept-Encoding');
+    const encodings = request.headers['accept-encoding']?.toLowerCase().split(',').map(value => value.trim()) ?? [];
+    const match = encodings.find(value => /^gzip\s*(;|$)/.test(value)) ?? encodings.find(value => value.startsWith('*'));
+    if (!match || /;\s*q\s*=\s*0(?:\.0*)?\s*$/.test(match)) return payload;
+    const body = await compress(payload, { level: 4 });
+    reply.header('Content-Encoding', 'gzip');
+    return body;
+  });
   await registerAuth(app, options.user, options.password, await getSecret(config, options.secret), !!options.cookieSecure);
   const store = new Store(path.join(config, 'library.db'));
   const images = new Images(config);
@@ -260,7 +276,15 @@ export async function createApp(options: Options) {
     });
 
   if (options.web) {
-    await app.register(staticFiles, { root: options.web });
+    await app.register(staticFiles, {
+      root: options.web,
+      preCompressed: true,
+      setHeaders(reply, file) {
+        if (/[\\/]assets[\\/][^\\/]+-[\w-]{8,}\.(js|css)(\.gz)?$/.test(file)) {
+          reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    });
     app.setNotFoundHandler((request, reply) => {
       if (request.method === 'GET' && !request.url.startsWith('/api/') && request.headers.accept?.includes('text/html')) {
         return reply.sendFile('index.html', { maxAge: 0 });

@@ -338,7 +338,12 @@ button:disabled { cursor: wait; opacity: .55; }
 .page-number:hover { color:var(--accent); }
 .page-input { width:72px; height:24px; text-align:center; border-bottom:1px solid var(--accent); }
 .immersive { --fit:100dvh; }
-.immersive .reader-bar { position:fixed; width:100%; }
+.immersive .reader-bar {
+  position:fixed; width:100%; height:calc(48px + env(safe-area-inset-top));
+  padding:env(safe-area-inset-top) max(9px,env(safe-area-inset-right)) 0 max(9px,env(safe-area-inset-left));
+}
+.immersive .reader-main { min-height:100dvh; }
+.immersive + .toast { width:max-content; margin-top:env(safe-area-inset-top); }
 .immersive .reader-sidebar { top:0; }
 .immersive .reader-bar-hidden:not(:has(.popover-panel,.page-input)) { transform:translateY(-100%); }
 .reader-page img { zoom:var(--zoom); width:calc(100% * var(--zoom)); max-width:none; }

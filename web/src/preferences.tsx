@@ -72,14 +72,12 @@ export function Choice({ label, value, options, onChange }: {
 }
 type Layout = ReturnType<typeof gridLayout>;
 export function GridSize({ layout }: { layout: Layout }) {
-  const { change, prefs } = usePrefs();
+  const { change } = usePrefs();
   const { band, manual, size } = layout;
   const update = (value: number | 'auto') => change({ sizes: { [band]: value } });
   return <div>
     <div className="grid-size-heading">
       <label htmlFor="cover-size">封面尺寸 · {manual === 'auto' ? '自动（当前 '+size+'px）' : manual+'px'}</label>
-      {prefs.global.size !== defaults.size && manual !== prefs.global.size &&
-        <button className="control" title="使用旧版封面尺寸" onClick={() => update(prefs.global.size)}>旧值 {prefs.global.size}</button>}
       <button className="control" aria-pressed={manual === 'auto'} onClick={() => update('auto')}>自动</button>
     </div>
     <input id="cover-size" type="range" min="160" max="420" step="1" value={manual === 'auto' ? size : manual}
