@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lstat, mkdir, readFile, readdir, symlink, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import sharp from 'sharp';
@@ -225,6 +225,29 @@ test('configuration pointing into the library is rejected before any write', asy
   context.after(data.cleanup);
   await assert.rejects(createApp({ ...data, ...credentials, config: path.join(data.comics, 'config') }), /outside COMICS_DIR/);
   assert.ok(!(await readdir(data.comics)).includes('config'));
+});
+
+test('scan propagates only directory mtimes, including through cached ancestors', async context => {
+  const { app, headers, data, get, folder, series } = await setup(context);
+  const scan = async () => {
+    await app.inject({ method: 'POST', url: '/api/scan', headers });
+    await waitForScan(async () => (await get('/scan/status')).json());
+  };
+  const base = 1_600_000_000;
+  const touch = (file: string, seconds: number) => utimes(file, base, base + seconds);
+  await touch(path.join(data.book, '2.jpg'), 100);
+  await touch(data.book, 30);
+  await touch(data.otherBook, 10);
+  await touch(data.series, 20);
+  await touch(path.dirname(data.series), 0);
+  await touch(path.join(data.comics, 'Collection'), 0);
+  await scan();
+  const view = await folder(series.card.id);
+  assert.deepEqual(view.items.map(item => item.mtimeMs), [(base + 30) * 1000, (base + 10) * 1000]);
+  assert.equal((await folder('root')).items[0].mtimeMs, (base + 30) * 1000);
+  await touch(data.book, 0);
+  await scan();
+  assert.equal((await folder('root')).items[0].mtimeMs, (base + 20) * 1000);
 });
 
 test('subtree totals include loose pages once and reflect read state and resume immediately', async context => {

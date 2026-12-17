@@ -63,6 +63,7 @@ export class Library {
         if (relative && path.relative(directory, await realpath(directory))) return;
         const info = await lstat(directory, { bigint: true });
         if (!info.isDirectory()) return;
+        // Use directory timestamps only to avoid a metadata lookup per image on NAS storage.
         mtimeMs = Number(info.mtimeMs);
         const stamp = [info.dev, info.ino, info.mtimeNs, info.ctimeNs].join(':');
         const previous = this.listings.get(relative);
@@ -94,11 +95,6 @@ export class Library {
       }
       if (relative && !folder.pages.length && !folder.children.length) return;
       folder.totalPages += folder.pages.length;
-      for (let i = 0; i < folder.pages.length; i += 16) {
-        const times = await Promise.all(folder.pages.slice(i, i + 16).map(async page =>
-          (await lstat(path.join(root, page))).mtimeMs));
-        folder.mtimeMs = Math.max(folder.mtimeMs, ...times);
-      }
       folder.firstImage = folder.pages[0] ?? folder.firstImage;
       next.set(folder.id, folder);
       this.status.indexed = next.size;
