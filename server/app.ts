@@ -1,4 +1,4 @@
-import { defaults, validSettings, type Settings } from './prefs.js';
+import { defaults, mergeGlobal, validSettings, type Settings } from './prefs.js';
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -248,7 +248,7 @@ export async function createApp(options: Options) {
         || !validSettings(global) || !overrides || typeof overrides !== 'object' || Array.isArray(overrides))
         throw new HttpError(400, 'Invalid preferences');
       const prefs = store.prefs() ?? { global: { ...defaults }, overrides: {} };
-      Object.assign(prefs.global, global);
+      prefs.global = mergeGlobal(prefs.global, global);
       for (const [id, patch] of Object.entries(overrides)) {
         if (!/^[a-zA-Z0-9_-]{43}$/.test(id) || (patch !== null && !validSettings(patch)))
           throw new HttpError(400, 'Invalid override');

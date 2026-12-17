@@ -97,3 +97,41 @@ test('depth migration and gap defaults preserve explicit options', async () => {
   assert.ok(showPageCount({...defaults,level:'leaf'},{depth:1,children:0}));
   assert.ok(!showPageCount({...defaults,level:'none'},{depth:10,children:0}));
 });
+
+test('automatic grid uses content width and switches bands at viewport boundaries', async () => {
+  const { gridLayout } = await import('../server/prefs.js');
+  for (const [viewport, available, columns, size] of [
+    [390,372,2,181], [768,732,4,174], [1024,796,4,190],
+    [1440,1212,5,215], [1440,1340,6,213], [1536,1308,6,208],
+    [1920,1692,6,250], [2048,1820,7,249], [2560,2332,7,310], [2560,2460,8,297],
+  ]) {
+    const grid = gridLayout(viewport, available, {});
+    assert.deepEqual([grid.columns,grid.size], [columns,size]);
+    assert.ok(grid.columns * grid.size <= available);
+  }
+  assert.deepEqual([639,640,1099,1100,1799,1800,2299,2300].map(w => gridLayout(w,w,{}).band),
+    ['mobile','tablet','tablet','laptop','laptop','desktop','desktop','xlarge']);
+});
+
+test('old single-size prefs survive migration and per-screen changes are isolated', async () => {
+  const { defaults, normalizePrefs, mergeGlobal, gridLayout, validSettings } = await import('../server/prefs.js');
+  const legacy = JSON.parse(JSON.stringify({ global:{size:280, theme:'dark'}, overrides:{book:{gap:'8'}} }));
+  const saved = normalizePrefs(legacy);
+  assert.equal(saved.global.size,280);
+  assert.equal(saved.global.theme,'dark');
+  assert.deepEqual(saved.overrides,legacy.overrides);
+  assert.deepEqual(saved.global.sizes,{});
+  const laptop = mergeGlobal(defaults,{sizes:{laptop:270}});
+  const both = mergeGlobal(laptop,{sizes:{desktop:310}});
+  assert.equal(gridLayout(1920,1692,both.sizes).size,310);
+  assert.equal(gridLayout(1440,1212,both.sizes).size,270);
+  assert.equal(gridLayout(2560,2332,both.sizes).manual,'auto');
+  const reset = mergeGlobal(both,{sizes:{laptop:'auto'}});
+  assert.equal(gridLayout(1440,1212,reset.sizes).size,215);
+  assert.equal(reset.sizes.desktop,310);
+  assert.deepEqual(defaults.sizes,{});
+  assert.ok(validSettings({sizes:reset.sizes}));
+  for (const sizes of [null, [], {other:200}, {desktop:421}, {mobile:159}, {tablet:201.5}]) {
+    assert.equal(validSettings({sizes}),false);
+  }
+});

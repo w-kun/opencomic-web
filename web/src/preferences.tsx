@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { defaults, validSettings, type Preferences, type Settings } from '../../server/prefs.js';
+import { defaults, mergeGlobal, type gridLayout, validSettings, type Preferences, type Settings } from '../../server/prefs.js';
 import { api } from './api.js';
 
 function legacy() {
@@ -45,7 +45,7 @@ export function useSync(user: string | null | undefined, notify: (message: strin
   function change(patch: Partial<Settings> | null, id = '') {
     const seq = ++version.current;
     set(old => {
-      if (!id) return { ...old, global: { ...old.global, ...patch } };
+      if (!id) return { ...old, global: mergeGlobal(old.global, patch ?? {}) };
       const overrides = { ...old.overrides };
       if (patch) overrides[id] = { ...overrides[id], ...patch };
       else delete overrides[id];
@@ -70,16 +70,24 @@ export function Choice({ label, value, options, onChange }: {
     </select>
   </label>;
 }
-export function GridSize() {
-  const { prefs: { global: p }, change } = usePrefs();
-  return (
-    <label>封面尺寸 · {p.size}px <button onClick={() => change({size:240})}>重置</button>
-      <input type="range" min="160" max="420" step="10" value={p.size} onChange={e => change({size:+e.target.value})}/>
-    </label>
-  );
+type Layout = ReturnType<typeof gridLayout>;
+export function GridSize({ layout }: { layout: Layout }) {
+  const { change, prefs } = usePrefs();
+  const { band, manual, size } = layout;
+  const update = (value: number | 'auto') => change({ sizes: { [band]: value } });
+  return <div>
+    <div className="grid-size-heading">
+      <label htmlFor="cover-size">封面尺寸 · {manual === 'auto' ? '自动（当前 '+size+'px）' : manual+'px'}</label>
+      {prefs.global.size !== defaults.size && manual !== prefs.global.size &&
+        <button className="control" title="使用旧版封面尺寸" onClick={() => update(prefs.global.size)}>旧值 {prefs.global.size}</button>}
+      <button className="control" aria-pressed={manual === 'auto'} onClick={() => update('auto')}>自动</button>
+    </div>
+    <input id="cover-size" type="range" min="160" max="420" step="1" value={manual === 'auto' ? size : manual}
+      onChange={e => update(e.target.valueAsNumber)}/>
+  </div>;
 }
 
-export function ViewSettings({ full = false, depth = 0 }) {
+export function ViewSettings({ layout, full = false, depth = 0 }: {layout: Layout; full?: boolean; depth?: number}) {
   const { prefs: { global: p }, change } = usePrefs();
   return <>
     {full && <>
@@ -88,7 +96,7 @@ export function ViewSettings({ full = false, depth = 0 }) {
       <Choice label="大图集自动进入文件夹视图" value={p.threshold} options={{0:'关闭',100:'100 张',300:'300 张',500:'500 张',1000:'1000 张'}} onChange={v => change({threshold:+v})}/>
     </>}
     <Choice label="书架视图" value={p.view} options={{grid:'网格视图',list:'列表视图'}} onChange={view => change({view})}/>
-    <GridSize/>
+    <GridSize layout={layout}/>
     <Choice label="页数显示层级" value={p.level} options={{all:'全部显示',leaf:'仅最终单本（无子目录）',depth:'按目录深度起算',none:'全部隐藏'}} onChange={level => change({level})}/>
     {p.level === 'depth' && <div className="depth-setting">
       <label className="measure-row">从第几层起显示

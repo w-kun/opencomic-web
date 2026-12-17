@@ -1,4 +1,4 @@
-import { useLayoutEffect, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { BookOpen, ArrowLeft, ArrowUpDown, Grid2X2, Heart, LogOut, RefreshCw, PanelLeft, Search, Shuffle, History, Settings, Library } from 'lucide-react';
 import type { Card, FolderView } from '../../server/app.js';
 import type { Kind } from '../../server/store.js';
@@ -6,7 +6,7 @@ import { api, bookUrl, folderUrl, pageUrl, thumbUrl, progressSaved } from './api
 import { ImageMenu, Menu, useImageMenu } from './image-menu.js';
 import { Popover } from './popover.js';
 import { Choice, GridSize, usePrefs, ViewSettings } from './preferences.js';
-import { resolveSettings, showPageCount } from '../../server/prefs.js';
+import { gridLayout, resolveSettings, showPageCount } from '../../server/prefs.js';
 import { Gallery } from './gallery.js';
 
 const positions = new Map<string,number>();
@@ -33,6 +33,22 @@ export function Shelf({ id, mode, notify, logout }: {
   const [section] = useState(() => new URLSearchParams(location.hash.split('?')[1]).get('section') ?? 'all');
   const { prefs, change } = usePrefs();
   const p = prefs.global;
+  const shelf = useRef<HTMLElement>(null);
+  const [bounds, setBounds] = useState({ viewport: innerWidth, available: innerWidth });
+  useLayoutEffect(() => {
+    const el = shelf.current!;
+    function measure() {
+      const css = getComputedStyle(el);
+      const available = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+      setBounds(old => old.viewport === innerWidth && old.available === available ? old : { viewport: innerWidth, available });
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    window.addEventListener('resize', measure);
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
+  const layout = gridLayout(bounds.viewport, bounds.available, p.sizes);
   const folderApi = '/folders/' + id + (section === 'recent' && p.showCompleted ? '?completed=1' : '');
   const [context, show] = useState<{item:Item; x:number; y:number}>();
   const ready = !!view;
@@ -174,7 +190,7 @@ export function Shelf({ id, mode, notify, logout }: {
     <header className="topbar shelf-tools">
       <a className="icon-button" title="返回上级" href={folderUrl(view?.crumbs.at(-2)?.id ?? 'root')}><ArrowLeft/></a>
       <nav className="trail">{view?.crumbs.map(c => <a key={c.id} href={folderUrl(c.id)}>{c.name}</a>)}</nav>
-      {gallery && <Popover label="网格大小" icon={<Grid2X2/>}><GridSize/></Popover>}
+      {gallery && <Popover label="网格大小" icon={<Grid2X2/>}><GridSize layout={layout}/></Popover>}
       {section === 'recent' && <label className="measure-row completed-toggle">显示已读完
         <input type="checkbox" role="switch" checked={p.showCompleted} onChange={() => change({showCompleted:!p.showCompleted})}/>
       </label>}
@@ -185,30 +201,30 @@ export function Shelf({ id, mode, notify, logout }: {
           <button className="control" onClick={()=>change({reverse:!p.reverse})}>{p.reverse?'倒序':'正序'} · 切换方向</button>
         </Popover>
         <button className="icon-button" title="随机挑选" disabled={!matches.length} onClick={()=>location.hash=href(matches[Math.floor(Math.random()*matches.length)])}><Shuffle/></button>
-        <Popover label="视图选项" icon={<Grid2X2/>}><ViewSettings depth={view?.card.depth}/></Popover>
+        <Popover label="视图选项" icon={<Grid2X2/>}><ViewSettings layout={layout} depth={view?.card.depth}/></Popover>
       </>}
       {view && !root && <button className="icon-button" title="收藏此文件夹" aria-pressed={view.card.favorite}
         onClick={()=>favorite({card:view.card,kind:'folder'})}><Heart fill={view.card.favorite?'currentColor':'none'}/></button>}
       <button className="icon-button" title="刷新漫画库" onClick={refreshLibrary} disabled={scanning}><RefreshCw className={scanning?'spin':''}/></button>
       {mode}
     </header>
-    <main className="shelf">
+    <main ref={shelf} className="shelf" style={{'--columns':layout.columns, '--poster-width':layout.size+'px'} as CSSProperties}>
       {error && <p role="alert" className="message">{error}</p>}
       {!view && !error && <p className="message">{scanning?'正在扫描漫画库…':'正在加载…'}</p>}
-      {section==='settings' ? <section className="settings"><h1>外观与书架</h1><ViewSettings full/></section> : <>
+      {section==='settings' ? <section className="settings"><h1>外观与书架</h1><ViewSettings layout={layout} full/></section> : <>
       {view && gallery ? <>
         <div className="loose">{view.card.pages} 张图片
           <a className="primary" href={bookUrl(view.card.id,0)}>从第 1 页阅读</a>
           {resume && <a href={bookUrl(resume.id)+'?gallery=1'}>继续阅读（第 {resume.progress!.page+1} 页）</a>}
         </div>
-        <Gallery size={p.size} id={view.card.id} count={view.card.pages} open={imageMenu.open}/>
+        <Gallery size={layout.size} columns={layout.columns} id={view.card.id} count={view.card.pages} open={imageMenu.open}/>
       </> : <>
       {resume && !root && section==='all' && <a className="resume" href={bookUrl(resume.id)}>
         <img src={thumbUrl(resume.id,resume.revision)} alt=""/><div><strong>继续阅读 · {resume.progress!.page+1} / {resume.pages}</strong><p>{pathLabel(resume)}</p></div>
       </a>}
       {view && section==='all' && view.card.pages>0 && <div className="loose"><a className="primary" href={bookUrl(view.card.id)+'?gallery=1'}>阅读本目录 · {view.card.pages} 页</a></div>}
       {view && !matches.length && !looseImages.length && <p className="message">暂无内容</p>}
-      <div className={'grid-wall '+p.view+'-wall'} style={{'--poster-width':p.size+'px'} as CSSProperties}>
+      <div className={'grid-wall '+p.view+'-wall'}>
         {matches.map(item => <Poster key={item.kind+item.card.id} item={item} href={href(item)} recent={section==='recent'}
           onMenu={event=>{if (!event.shiftKey) {event.preventDefault();show({item,x:event.clientX,y:event.clientY});}}}
           onFavorite={()=>void favorite(item)}/>)}
