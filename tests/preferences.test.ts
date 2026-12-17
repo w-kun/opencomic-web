@@ -1,3 +1,5 @@
+import Database from 'better-sqlite3';
+import { Store } from '../server/store.js';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -53,4 +55,25 @@ test('reader deep links carry a zero-based safe integer and retain existing rout
     assert.equal(parseRoute('#/book/folder-id?page=' + page).page, undefined);
   }
   assert.deepEqual(parseRoute('#/folder/folder-id'), { view: 'folder', id: 'folder-id', page: undefined });
+});
+
+test('opening a legacy database adds prefs without changing progress or favorites', async () => {
+  const data = await fixture();
+  try {
+    const filename = path.join(data.base, 'legacy.db');
+    const old = new Database(filename);
+    old.exec(`
+      CREATE TABLE progress (id TEXT PRIMARY KEY, page INTEGER NOT NULL, offset REAL NOT NULL, updated INTEGER NOT NULL);
+      CREATE TABLE favorites (id TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY (id, kind));
+      INSERT INTO progress VALUES ('book', 7, 0.5, 123);
+      INSERT INTO favorites VALUES ('book', 'book');
+    `);
+    old.close();
+    const store = new Store(filename);
+    try {
+      assert.equal(store.prefs(), null);
+      assert.deepEqual(store.progress('book'), { id: 'book', page: 7, offset: 0.5, updated: 123 });
+      assert.deepEqual(store.favorites(), [{ id: 'book', kind: 'book' }]);
+    } finally { store.close(); }
+  } finally { await data.cleanup(); }
 });
