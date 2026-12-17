@@ -9,6 +9,25 @@ import { resolveSettings } from '../../server/prefs.js';
 
 const focusPoint = () => Math.max(50, window.innerHeight * 0.43);
 
+function PageNumber({ active, total, jump }: { active: number; total: number; jump: (index: number) => void }) {
+  const [editing, setEditing] = useState(false);
+  if (!editing) return <button className="page-number" title="点击跳页" onClick={() => setEditing(true)}>
+    {active + 1} / {total}
+  </button>;
+  return <input className="page-input" aria-label="直达页码" type="number" inputMode="numeric"
+    min={1} max={total} required defaultValue={active + 1} autoFocus onFocus={e => e.target.select()}
+    onBlur={() => setEditing(false)} onKeyDown={e => {
+      if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        if (!e.currentTarget.reportValidity()) return;
+        jump(e.currentTarget.valueAsNumber - 1);
+      }
+      setEditing(false);
+    }} />;
+}
+
 export function Reader({ id, page, mode, notify }: { id: string; page?: number; mode: ReactNode; notify: (message: string) => void }) {
   const [book, setBook] = useState<BookView>();
   const [error, setError] = useState('');
@@ -119,7 +138,7 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
     function wheel(e:WheelEvent) {
       if (!e.deltaY) return;
       if (e.ctrlKey) { e.preventDefault(); cancel(); zoom(p.zoom*Math.exp(-e.deltaY*.0015)); return; }
-      if (e.target instanceof Element && e.target.closest('.thumbnails,.popover-panel,.image-menu,input')) return;
+      if (e.target instanceof Element && e.target.closest('.reader-sidebar,.popover-panel,.image-menu,input')) return;
       if (e.altKey) { e.preventDefault(); cancel(); jump(current.current.page+Math.sign(e.deltaY)); return; }
       const next = e.deltaY>0;
       const sibling = next ? book.next : book.previous;
@@ -278,7 +297,7 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
         <div className="page-tools">
           <button title="首页" onClick={()=>jump(0)}><SkipBack/></button>
           <button title="上一页" onClick={()=>jump(active-1)}><ChevronLeft/></button>
-          <span className="page-number">{active+1} / {total}</span>
+          <PageNumber active={active} total={total} jump={jump} />
           <button title="下一页" onClick={()=>jump(active+1)}><ChevronRight/></button>
           <button title="末页" onClick={()=>jump(total-1)}><SkipForward/></button>
           <button title="缩小" onClick={()=>zoom(p.zoom/1.1)}><Minus/></button>
@@ -295,17 +314,18 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
         {mode}
       </div>
     </header>
-    {sidebar && <div className="thumbnails" ref={thumbs}>
-      {Array.from({length:total},(_,i)=><button key={i} aria-current={active===i} onClick={()=>{jump(i,true);toggle(false);}}>
-        <img loading="lazy" src={pageUrl(id,i,'thumb')} alt=""/>{i+1}
-      </button>)}
-    </div>}
-    {!full && <div className="scrubber">
-      <input type="range" aria-label="跳页" min="1" max={total} value={active+1} onChange={e=>jump(+e.target.value-1)}/>
-      <form onSubmit={e=>{e.preventDefault();jump(Number(new FormData(e.currentTarget).get('page'))-1);}}>
-        <input key={active} aria-label="直达页码" type="number" required min="1" max={total} name="page" defaultValue={active+1} onFocus={e=>e.target.select()}/> / {total}
-      </form>
-    </div>}
+    {sidebar && <aside className="reader-sidebar">
+      <div className="thumbnails" ref={thumbs}>
+        {Array.from({length:total},(_,i)=><button key={i} aria-current={active===i} onClick={()=>{jump(i,true);toggle(false);}}>
+          <img loading="lazy" src={pageUrl(id,i,'thumb')} alt=""/>{i+1}
+        </button>)}
+      </div>
+      <footer className="sidebar-progress">
+        <PageNumber active={active} total={total} jump={jump} />
+        <span>{Math.round((active + 1) / total * 100)}%</span>
+        <input type="range" aria-label="跳页" min="1" max={total} value={active+1} onChange={e=>jump(+e.target.value-1)}/>
+      </footer>
+    </aside>}
     {pending && <div className="toast countdown">{pending} · 反向滚动取消</div>}
     <main className="reader-main">
       <div ref={stack} className={'page-stack width-'+width+(p.limit?' limit':'')}
