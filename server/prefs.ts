@@ -1,6 +1,6 @@
 export const defaults = {
   theme: 'light', accent: 'blue', collapsed: false, view: 'grid', size: 240, sort: 'name', reverse: false,
-  level: '3', bar: true, numbers: true, fadeCompleted: true, threshold: 300,
+  level: 'depth', depth: 3, showCompleted: false, bar: true, numbers: true, fadeCompleted: true, threshold: 300,
   width: 'auto', gap: '16', network: 'original', background: 'theme', limit: true,
   zoom: 1, preload: 5, autoNext: true, sidebar: true, locked: true, open: 'auto',
 };
@@ -11,7 +11,7 @@ export const resolveSettings = (prefs: Preferences, crumbs: { id: string }[]): S
 
 const choices: Partial<Record<keyof Settings, string[]>> = {
   theme: ['light','dark','system'], accent: ['blue','green','red','yellow'], view: ['grid','list'],
-  sort: ['name','totalPages','mtimeMs','lastReadAt','random'], level: ['leaf','3','2','1','none'],
+  sort: ['name','totalPages','mtimeMs','lastReadAt','random'], level: ['leaf','depth','all','none'],
   network: ['original','lite','hd'], background: ['theme','gray','black'], open: ['auto','gallery','reader'],
 };
 export function validSettings(input: unknown): input is Partial<Settings> {
@@ -23,6 +23,7 @@ export function validSettings(input: unknown): input is Partial<Settings> {
     switch (key) {
       case 'width': return ['auto','fit','height','original'].includes(v) || measure(v,20,200);
       case 'gap': return measure(v,0,300);
+      case 'depth': return Number.isInteger(v) && v >= 1 && v <= 10;
       case 'size': return Number.isInteger(v) && v >= 160 && v <= 420;
       case 'threshold': return [0,100,300,500,1000].includes(v);
       case 'zoom': return v >= .2 && v <= 5;
@@ -34,4 +35,19 @@ export function validSettings(input: unknown): input is Partial<Settings> {
 function measure(value: string, min: number, max: number) {
   const n = Number(value.replace('custom:', ''));
   return /^(custom:)?[0-9]{1,3}$/.test(value) && n >= min && n <= max;
+}
+
+export function normalizePrefs(saved: Preferences): Preferences {
+  const global = { ...defaults, ...saved.global };
+  const old = /^(depth)?([1-9]|10)$/.exec(global.level);
+  if (old) {
+    global.depth = Number(old[2]);
+    global.level = old[0] === '1' ? 'all' : 'depth';
+  }
+  return { global, overrides: saved.overrides ?? {} };
+}
+
+export function showPageCount(p: Settings, card: { depth: number; children: number }) {
+  return p.numbers && (p.level === 'all' || (p.level === 'leaf' && !card.children)
+    || (p.level === 'depth' && card.depth >= p.depth));
 }

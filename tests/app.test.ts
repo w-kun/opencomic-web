@@ -262,8 +262,9 @@ test('subtree totals include loose pages once and reflect read state and resume 
   const home = await folder('root');
   assert.equal(home.items[0].readPages, 3);
   assert.ok(home.items[0].lastReadAt > 0);
-  assert.deepEqual(home.recent[0].crumbs, book.crumbs);
-  assert.equal((await folder(series.card.id)).resume?.id, book.id);
+  assert.deepEqual(home.recent, []);
+  assert.equal((await folder(series.card.id)).resume, undefined);
+  assert.equal(home.items[0].completed, false);
   assert.equal((await mark(series.card.id, true)).json().count, 3);
   assert.equal((await folder('root')).card.completed, true);
   await app.inject({ method: 'DELETE', url: '/api/books/' + book.id + '/progress', headers });
@@ -316,4 +317,54 @@ test('HD and lite have independent cache keys and dimensions', async context => 
   for (const [mode, width] of [['hd',2400],['lite',1600]]) {
     assert.equal((await sharp((await get(url + mode)).rawPayload).metadata()).width, width);
   }
+});
+
+test('resume skips finished books but retains their progress and optional history', async context => {
+  const { app, headers, folder, series, book } = await setup(context);
+  const save = (id:string, page:number) => app.inject({ method:'PUT', headers,
+    url:'/api/books/'+id+'/progress', payload:{page,offset:0} });
+  await save(book.id,1);
+  await save(series.items[1].id,0);
+  await save(series.card.id,0);
+  const home = await folder('root');
+  assert.deepEqual(home.recent.map(c=>c.id),[book.id]);
+  assert.deepEqual(home.recent[0].crumbs,book.crumbs);
+  assert.equal((await folder(series.card.id)).resume?.id,book.id);
+  await save(book.id,2);
+  assert.equal((await folder(series.card.id)).resume,undefined);
+  assert.equal((await folder('root')).card.completed,true);
+  assert.equal((await folder('root?completed=1')).recent.length,3);
+});
+
+test('queued conversions skip disconnected clients and retain live coalesced requests', async () => {
+  const { ConversionQueue } = await import('../server/images.js');
+  const queue = new ConversionQueue(1);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const converted:string[] = [];
+  let connected = true;
+  const submit = (key:string, live = () => connected) => queue.run(key, live, async () => { converted.push(key); });
+  const first = queue.run('busy',()=>true,()=>gate);
+  const abandoned = submit('cancelled');
+  const shared = submit('shared');
+  const other = submit('shared',()=>true);
+  connected = false;
+  release();
+  await Promise.all([first,abandoned,shared,other]);
+  assert.deepEqual(converted,['shared']);
+  await submit('cancelled',()=>true);
+  assert.deepEqual(converted,['shared','cancelled']);
+});
+
+test('closed image responses do not start conversion or send a payload', async context => {
+  const { data } = await setup(context);
+  const { Images } = await import('../server/images.js');
+  const images = new Images(data.config);
+  const request = { raw:{aborted:false} } as import('fastify').FastifyRequest;
+  for (const raw of [{destroyed:true}, {writableEnded:true}]) {
+    const reply = { raw } as unknown as import('fastify').FastifyReply;
+    assert.equal(await images.send(request, reply, path.join(data.book,'2.jpg'), 'thumbs'), undefined);
+  }
+  await images.close();
+  await assert.rejects(lstat(path.join(data.config,'cache','thumbs')), {code:'ENOENT'});
 });

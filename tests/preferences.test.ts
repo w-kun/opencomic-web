@@ -77,3 +77,23 @@ test('opening a legacy database adds prefs without changing progress or favorite
     } finally { store.close(); }
   } finally { await data.cleanup(); }
 });
+
+test('depth migration and gap defaults preserve explicit options', async () => {
+  const { defaults, normalizePrefs, showPageCount, validSettings } = await import('../server/prefs.js');
+  assert.equal(Number(defaults.gap),16);
+  for (const gap of ['0','8','16','24','30','custom:21']) assert.ok(validSettings({gap}));
+  for (const level of ['3','depth3','2','depth10','1']) {
+    const { global } = normalizePrefs({global:{...defaults, level, gap:'30'},overrides:{}});
+    assert.equal(global.gap,'30');
+    assert.equal(global.depth,Number(level.replace('depth','')));
+    assert.equal(global.level,level==='1'?'all':'depth');
+  }
+  for (const depth of [0,1.5,11]) assert.equal(validSettings({depth}),false);
+  for (let depth=1;depth<=10;depth++) {
+    assert.ok(validSettings({depth}));
+    assert.ok(showPageCount({...defaults,depth},{depth,children:1}));
+    assert.ok(!showPageCount({...defaults,depth},{depth:depth-1,children:0}));
+  }
+  assert.ok(showPageCount({...defaults,level:'leaf'},{depth:1,children:0}));
+  assert.ok(!showPageCount({...defaults,level:'none'},{depth:10,children:0}));
+});

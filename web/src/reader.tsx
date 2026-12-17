@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { memo, useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Heart, ImagePlus, PanelLeft, SkipBack, SkipForward, ChevronLeft, ChevronRight, Minus, Plus, Maximize, Minimize, Pin, RotateCcw } from 'lucide-react';
 import type { BookView } from '../../server/app.js';
 import { api, bookUrl, folderUrl, pageUrl, saveProgress } from './api.js';
@@ -57,7 +57,6 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
   const sidebar = full ? edge === 'left' : wide ? p.sidebar : mobileSide;
   const width = p.width === 'auto' ? wide ? 'height' : 'fit' : p.width;
   const gap = p.gap;
-  const thumbs = useRef<HTMLDivElement>(null);
   const zoom = (n:number) => change({zoom:Math.max(.2,Math.min(5,n))},scope);
   const total = book.card.pages;
   const id = book.card.id;
@@ -98,10 +97,45 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
     align(current.current.page, current.current.offset);
   }, [width, gap, p.zoom, p.limit, full, sidebar]);
 
+  // Keep the page boxes for scroll geometry, but only give settled pages a URL.
+  const [windowPages, setWindowPages] = useState({ first:start, last:start, focus:start });
+  const [dragging, setDragging] = useState(false);
   useLayoutEffect(() => {
-    const rail = thumbs.current;
-    if (rail) rail.scrollTop = active * 134 - (rail.clientHeight - 134)/2;
-  }, [active,sidebar]);
+    if (dragging) return;
+    let timer = 0;
+    let preloadTimer = 0;
+    function schedule() {
+      clearTimeout(timer);
+      clearTimeout(preloadTimer);
+      timer = window.setTimeout(() => {
+        const pages = stack.current?.children;
+        if (!pages) return;
+        const focus = current.current.page;
+        let first = focus, last = focus;
+        const top = document.fullscreenElement ? 0 : 48;
+        while (first > 0 && pages[first-1].getBoundingClientRect().bottom > top && pages[first-1].getBoundingClientRect().top < innerHeight) first--;
+        while (last+1 < total && pages[last+1].getBoundingClientRect().top < innerHeight && pages[last+1].getBoundingClientRect().bottom > top) last++;
+        const from = Math.max(0,first-p.preload);
+        const to = Math.min(total-1,last+p.preload);
+        // A distant jump must issue the target request before any lower-index preloads.
+        setWindowPages(old => old.last < first || old.first > last
+          ? { first:focus, last:focus, focus }
+          : { first:Math.max(from, Math.min(first,old.first)), last:Math.min(to, Math.max(last,old.last)), focus });
+        preloadTimer = window.setTimeout(() => {
+          setWindowPages({ focus, first:from, last:to });
+        }, 55);
+      }, 120);
+    }
+    schedule();
+    window.addEventListener('scroll', schedule);
+    window.addEventListener('resize', schedule);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(preloadTimer);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+    };
+  }, [active, dragging, total, p.preload, width, gap, p.zoom, sidebar, full]);
 
   function jump(page:number, smooth=false) {
     const target = Math.max(0,Math.min(total-1,page));
@@ -178,7 +212,9 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
       frame = 0;
       const pages = stack.current?.children;
       const y = window.scrollY;
-      if (!pages?.length || restoring.current || y === lastY.current) return;
+      if (!pages?.length || y === lastY.current) return;
+      // A scrollbar drag can precede the initial image load and emits no wheel event.
+      if (restoring.current) restoring.current = null;
       const point = y < 4 ? 48 : focusPoint();
       let low = 0;
       let high = pages.length - 1;
@@ -254,7 +290,7 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
     finally { setCoverBusy(false); }
   }
 
-  function settled(index: number) {
+  const settled = useCallback((index: number) => {
     const position = restoring.current;
     if (position?.page === index) {
       requestAnimationFrame(() => {
@@ -269,7 +305,13 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
       clearTimeout(saveTimer.current);
       saveTimer.current = window.setTimeout(save, 500);
     }
-  }
+  }, [start]);
+
+  const pageBoxes = useMemo(() => Array.from({ length: total }, (_, index) =>
+    <Page key={index} index={index} url={pageUrl(id,index,p.network==='original'?undefined:p.network)}
+      mounted={index >= windowPages.first && index <= windowPages.last}
+      primary={index === windowPages.focus} settled={settled} onContextMenu={imageMenu.open} />
+  ), [id, total, p.network, windowPages, settled, imageMenu.open]);
 
   const coverAction = !!book.targets.length &&
     <div className={'cover-action' + (menu ? ' open' : '')}>
@@ -315,24 +357,22 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
       </div>
     </header>
     {sidebar && <aside className="reader-sidebar">
-      <div className="thumbnails" ref={thumbs}>
-        {Array.from({length:total},(_,i)=><button key={i} aria-current={active===i} onClick={()=>{jump(i,true);toggle(false);}}>
-          <img loading="lazy" src={pageUrl(id,i,'thumb')} alt=""/>{i+1}
-        </button>)}
-      </div>
+      <Thumbnails id={id} active={active} total={total} ready={!dragging && windowPages.focus === active}
+        select={i => { jump(i,true); toggle(false); }}/>
       <footer className="sidebar-progress">
         <PageNumber active={active} total={total} jump={jump} />
-        <span>{Math.round((active + 1) / total * 100)}%</span>
-        <input type="range" aria-label="跳页" min="1" max={total} value={active+1} onChange={e=>jump(+e.target.value-1)}/>
+        <span>{Math.floor((active + 1) / total * 100)}%</span>
+        <input type="range" aria-label="跳页" onPointerDown={e => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setDragging(true);
+        }} onLostPointerCapture={() => setDragging(false)} min="1" max={total} value={active+1} onChange={e=>jump(+e.target.value-1)}/>
       </footer>
     </aside>}
     {pending && <div className="toast countdown">{pending} · 反向滚动取消</div>}
     <main className="reader-main">
       <div ref={stack} className={'page-stack width-'+width+(p.limit?' limit':'')}
         style={{ '--page-width': /^\d+$/.test(widthValue) ? widthValue+'%' : '100%', '--page-gap':gapValue+'px','--zoom':p.zoom } as CSSProperties}>
-        {Array.from({length:total},(_,index)=><Page key={index} url={pageUrl(id,index,p.network==='original'?undefined:p.network)} index={index}
-          eager={index>=active-1 && index<=active+p.preload} primary={index===active} settled={settled}
-          onContextMenu={imageMenu.open} />)}
+        {pageBoxes}
       </div>
       <footer className="reader-footer">
         {book.previous ? <a href={bookUrl(book.previous.id)} onClick={save}><ArrowLeft size={18} /><span>上一本 · {book.previous.name}</span></a> : <span />}
@@ -344,33 +384,74 @@ function Pages({ initial, page, mode, notify }: { initial: BookView; page?: numb
   </div>;
 }
 
-function Page({ index, url, eager, primary, settled, onContextMenu }: {
-  index: number; url: string; eager: boolean; primary: boolean; settled: (index: number) => void;
+function Thumbnails({ id, active, total, ready, select }: {
+  id:string; active:number; total:number; ready:boolean; select:(index:number)=>void;
+}) {
+  const rail = useRef<HTMLDivElement>(null);
+  const [range, setRange] = useState({ first:0, end:0 });
+  useLayoutEffect(() => {
+    const el = rail.current!;
+    el.scrollTop = active * 134 - (el.clientHeight - 134)/2;
+  }, [active]);
+  useEffect(() => {
+    if (!ready) return;
+    const el = rail.current!;
+    let timer = 0;
+    function schedule() {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        setRange({
+          first:Math.max(0,Math.floor(el.scrollTop/134)-1),
+          end:Math.min(total,Math.ceil((el.scrollTop+el.clientHeight)/134)+1),
+        });
+      }, 140);
+    }
+    schedule();
+    el.addEventListener('scroll',schedule);
+    window.addEventListener('resize',schedule);
+    return () => {
+      clearTimeout(timer);
+      el.removeEventListener('scroll',schedule);
+      window.removeEventListener('resize',schedule);
+    };
+  }, [active,ready,total]);
+  return <div className="thumbnails" ref={rail}>
+    <div style={{height:total*134,paddingTop:range.first*134}}>
+      {Array.from({length:range.end-range.first},(_,i)=>range.first+i).map(i=>
+        <button key={i} aria-current={active===i} onClick={()=>select(i)}>
+          <img fetchPriority="low" src={pageUrl(id,i,'thumb')} alt=""/>{i+1}
+        </button>)}
+    </div>
+  </div>;
+}
+
+const Page = memo(function Page({ index, url, mounted, primary, settled, onContextMenu }: {
+  index: number; url: string; mounted: boolean; primary: boolean; settled: (index: number) => void;
   onContextMenu: (event: MouseEvent, index: number) => void;
 }) {
-  const ref = useRef<HTMLElement>(null);
-  const [seen, setSeen] = useState(false);
+  const [size, remember] = useState<{width:number; height:number}>();
+  const [loaded, setLoaded] = useState('');
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (eager) { setSeen(true); return; }
-    if (seen || !ref.current) return;
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) { setSeen(true); observer.disconnect(); }
-    }, { rootMargin: '250px 0px' });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [eager, seen]);
+  useEffect(() => { if (!mounted) setLoaded(''); }, [mounted]);
   useEffect(() => { setFailed(false); setRetry(0); }, [url]);
-  return <figure ref={ref} className="reader-page">
+  return <figure className="reader-page">
     <div className="page-media">
-    {seen || eager ? failed ?
+    {(!mounted || (!failed && loaded !== url)) && <div className="page-spacer" style={size && {
+      aspectRatio:size.width+'/'+size.height, '--natural':size.width+'px',
+    } as CSSProperties}/>}
+    {mounted && (failed ?
       <button className="placeholder" onClick={() => { setFailed(false); setRetry(value => value + 1); }}>第 {index + 1} 页加载失败，点击重试</button> :
-      <img src={retry ? url + (url.includes('?') ? '&' : '?') + 'retry=' + retry : url}
+      <img className={loaded === url ? undefined : 'decoding'} src={retry ? url + (url.includes('?') ? '&' : '?') + 'retry=' + retry : url}
+        width={size?.width} height={size?.height}
         alt={'第 ' + (index + 1) + ' 页'} decoding="async" fetchPriority={primary ? 'high' : 'low'}
-        onLoad={() => settled(index)} onError={() => { setFailed(true); settled(index); }}
-        onContextMenu={event => onContextMenu(event, index)} />
-      : <div className="placeholder" aria-label={'第 ' + (index + 1) + ' 页'} />}
+        onLoad={e => {
+          const { naturalWidth:width, naturalHeight:height } = e.currentTarget;
+          setLoaded(url);
+          remember({width,height});
+          settled(index);
+        }} onError={() => { if (mounted) { setFailed(true); settled(index); } }}
+        onContextMenu={event => onContextMenu(event, index)} />)}
     </div>
   </figure>;
-}
+});

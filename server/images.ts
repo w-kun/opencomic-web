@@ -38,13 +38,55 @@ export async function coverJpeg(source: string) {
     .flatten({ background: '#ffffff' }).jpeg({ quality: 80 }).toBuffer();
 }
 
+// Keep work outside libuv until a slot is free so disconnected clients can be skipped.
+// Multiple clients requesting the same cache key share one conversion.
+export class ConversionQueue {
+  private jobs = new Map<string, { clients: Set<() => boolean>; done: Promise<void> }>();
+  private waiting: (() => void)[] = [];
+  constructor(private available = 2) {}
+
+  run(key: string, live: () => boolean, convert: () => Promise<void>) {
+    const shared = this.jobs.get(key);
+    if (shared) {
+      shared.clients.add(live);
+      return shared.done;
+    }
+    const clients = new Set([live]);
+    const done = this.acquire().then(async () => {
+      try {
+        if ([...clients].some(check => check())) await convert();
+      } finally {
+        this.jobs.delete(key);
+        const next = this.waiting.shift();
+        if (next) next();
+        else this.available++;
+      }
+    });
+    this.jobs.set(key, { clients, done });
+    return done;
+  }
+
+  private acquire() {
+    if (this.available) {
+      this.available--;
+      return Promise.resolve();
+    }
+    return new Promise<void>(resolve => this.waiting.push(resolve));
+  }
+
+  async close() { await Promise.allSettled([...this.jobs.values()].map(job => job.done)); }
+}
+
 export class Images {
-  private pending = new Map<string, Promise<void>>();
+  private pending = new ConversionQueue();
   private cleanup: Promise<void> = Promise.resolve();
   constructor(private config: string, private maxPageBytes = 1024 ** 3) {}
 
   async send(request: FastifyRequest, reply: FastifyReply, source: string, mode: 'original' | 'thumbs' | 'pages' | 'hd', revision = 0) {
+    const live = () => !request.raw.aborted && !reply.raw.destroyed && !reply.raw.writableEnded;
+    if (!live()) return;
     const info = await stat(source, { bigint: true });
+    if (!live()) return;
     const key = createHash('sha256').update(JSON.stringify([
       'v1', mode, source, String(info.mtimeNs), String(info.ctimeNs), String(info.size), revision,
     ])).digest('hex');
@@ -59,20 +101,17 @@ export class Images {
     }
     const directory = path.join(this.config, 'cache', mode === 'hd' ? 'pages' : mode);
     const file = path.join(directory, key + '.webp');
-    if (!await stat(file).catch(() => null)) {
-      let work = this.pending.get(file);
-      if (!work) {
-        work = this.convert(source, directory, file, mode).finally(() => this.pending.delete(file));
-        this.pending.set(file, work);
-      }
-      await work;
-    }
+    const convert = () => this.pending.run(file, live, () => this.convert(source, directory, file, mode));
+    if (!await stat(file).catch(() => null)) await convert();
+    if (!live()) return;
     let bytes: Buffer;
     try { bytes = await readFile(file); } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      await this.convert(source, directory, file, mode);
+      await convert();
+      if (!live()) return;
       bytes = await readFile(file);
     }
+    if (!live()) return;
     if (mode !== 'thumbs') {
       this.cleanup = this.cleanup.then(() => this.prune(directory)).catch(() => {});
     }
@@ -91,7 +130,7 @@ export class Images {
     } finally { await unlink(temporary).catch(() => {}); }
   }
 
-  async close() { await Promise.allSettled(this.pending.values()); await this.cleanup; }
+  async close() { await this.pending.close(); await this.cleanup; }
 
   private async prune(directory: string) {
     const entries = await Promise.all((await readdir(directory)).filter(name => /^[a-f0-9]{64}\.webp$/.test(name)).map(async name => {

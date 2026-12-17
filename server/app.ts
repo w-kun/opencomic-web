@@ -104,13 +104,14 @@ export async function createApp(options: Options) {
   function snapshot() {
     const progress = store.recent();
     const byId = new Map(progress.map(row => [row.id, row]));
-    const sums = new Map<string, { readPages: number; lastReadAt: number; latest: Folder }>();
+    const sums = new Map<string, { readPages: number; lastReadAt: number; latest?: Folder }>();
     for (const row of progress) {
       const book = library.folders.get(row.id);
       if (!book?.pages.length) continue;
       row.page = Math.min(row.page, book.pages.length - 1);
       for (const ancestor of library.ancestors(book)) {
-        const sum = sums.get(ancestor.id) ?? { readPages: 0, lastReadAt: row.updated, latest: book };
+        const sum = sums.get(ancestor.id) ?? { readPages: 0, lastReadAt: row.updated, latest: undefined };
+        if (row.page + 1 < book.pages.length) sum.latest ??= book;
         sum.readPages += row.page + 1;
         sums.set(ancestor.id, sum);
       }
@@ -142,7 +143,7 @@ export async function createApp(options: Options) {
 
   app.get('/api/scan/status', async () => library.status);
   app.post('/api/scan', async (_request, reply) => { library.scan(); return reply.code(202).send(library.status); });
-  app.get<{ Params: { id: string } }>('/api/folders/:id', async ({ params }): Promise<FolderView> => {
+  app.get<{ Params: { id: string }; Querystring: { completed?: string } }>('/api/folders/:id', async ({ params, query }): Promise<FolderView> => {
     const folder = library.get(params.id);
     const favorites = favoriteSet();
     const { card, sums, progress } = snapshot();
@@ -154,9 +155,9 @@ export async function createApp(options: Options) {
       targets: folder.pages.length ? coverTargets(folder) : [],
       items: folder.children.map(id => { const child = library.get(id); return card(child, favorites, child.children.length ? 'folder' : 'book'); }),
       resume: latest && card(latest, favorites),
-      recent: home ? progress.flatMap(({ id }) => {
+      recent: home ? progress.flatMap(({ id, page }) => {
         const item = library.folders.get(id);
-        return item?.pages.length ? [card(item, favorites)] : [];
+        return item?.pages.length && (query.completed === '1' || page + 1 < item.pages.length) ? [card(item, favorites)] : [];
       }) : [],
       favorites: home ? store.favorites().flatMap(({ id, kind }) => {
         const item = library.folders.get(id);

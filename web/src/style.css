@@ -97,7 +97,7 @@ button:disabled { cursor: wait; opacity: .55; }
 .control select { background: transparent; cursor: pointer; max-width: 100%; }
 .control option { background: var(--card); color: var(--text); }
 .control[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
-.shelf { max-width: 1920px; margin-inline: auto; padding: 16px 24px 40px; }
+.shelf { padding: 16px 18px 40px; }
 .search {
   display: flex;
   align-items: center;
@@ -110,7 +110,7 @@ button:disabled { cursor: wait; opacity: .55; }
 }
 .search:focus-within { border-color: var(--accent); }
 .search input { flex: 1; min-width: 0; outline: none; color: var(--text); }
-.grid-wall { display: grid; grid-template-columns: repeat(auto-fill, min(100%, var(--poster-width))); gap: 16px; }
+.grid-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--poster-width)), 1fr)); gap: 16px; }
 .poster-image img { width: 100%; height: 100%; object-fit: cover; }
 .poster-favorite {
   position: absolute;
@@ -193,7 +193,9 @@ button:disabled { cursor: wait; opacity: .55; }
   right: 0;
   display: grid;
   gap: 10px;
-  width: min(350px, calc(100vw - 20px)); max-height: calc(100dvh - 68px); overflow: auto;
+  grid-template-columns:minmax(0,1fr);
+  width:min(360px, calc(100vw - 24px)); max-height:calc(100dvh - 68px);
+  overflow-x:hidden; overflow-y:auto; overflow-wrap:anywhere;
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -303,9 +305,10 @@ button:disabled { cursor: wait; opacity: .55; }
 .list-wall .poster-copy { min-width:0; }
 .list-wall .poster-copy h2 { white-space:normal; overflow-wrap:anywhere; }
 .list-wall .counter { padding-inline:6px; font-size:12px; }
-.gallery { display:grid; grid-auto-rows:250px; text-align:center; color:var(--muted); }
-.gallery a { padding:5px; }
-.gallery img { width:100%; height:210px; object-fit:contain; background:var(--bar); border-radius:12px; margin-bottom:5px; }
+.gallery { display:grid; column-gap:16px; text-align:center; color:var(--muted); }
+.gallery a { min-width:0; }
+.gallery a div { display:flex; align-items:center; justify-content:center; margin-bottom:6px; }
+.gallery img { width:auto; height:auto; max-width:100%; max-height:100%; border-radius:14px; }
 .gallery a:hover img { outline:2px solid var(--accent); }
 
 .reading { min-height:100dvh; background:var(--reader-gap); --fit:calc(100dvh - 48px); }
@@ -370,3 +373,25 @@ button:disabled { cursor: wait; opacity: .55; }
   .reader-name { gap:2px; }
   .reader-bar .popover-panel { position:fixed; top:54px; right:10px; }
 }
+
+.reader-bar .popover-panel { padding:16px; border-radius:16px; gap:12px; }
+.popover-panel > *, .measure, .measure-row, .measure-row select { min-width:0; }
+.measure { grid-template-columns:minmax(0,1fr); }
+.reader-bar .measure-row:has(select) { display:grid; grid-template-columns:5em minmax(0,1fr); }
+.reader-bar .measure-row select { width:100%; max-width:100%; padding:6px 8px; text-overflow:ellipsis; }
+.measure-row:has([role=switch]) { cursor:pointer; min-height:32px; }
+.measure-row [role=switch] { appearance:none; flex:none; width:42px; height:24px; border-radius:16px; padding:3px; background:var(--hover); border:1px solid var(--muted); cursor:pointer; }
+.measure-row [role=switch]::before { content:''; display:block; width:16px; height:16px; background:var(--muted); border-radius:50%; transition:transform .15s; }
+.measure-row [role=switch]:checked { background:var(--accent); border-color:var(--accent); }
+.measure-row [role=switch]:checked::before { background:var(--on-accent); transform:translateX(18px); }
+.depth-setting { padding:10px; border-radius:10px; background:var(--bar); }
+.depth-setting small { display:block; margin-top:6px; color:var(--muted); }
+.completed-toggle { white-space:nowrap; margin-right:10px; }
+@media(max-width:650px) { .completed-toggle { order:-1; margin-left:auto; } }
+
+.page-spacer { aspect-ratio:2/3; width:calc(100% * var(--zoom)); margin:auto; }
+.limit .page-spacer { max-width:calc(var(--natural, 100%) * var(--zoom)); }
+.width-original .page-spacer { width:calc(var(--natural, 100%) * var(--zoom)); }
+.width-height .page-spacer, .width-height .placeholder { width:100%; height:calc(var(--fit) * var(--zoom)); aspect-ratio:auto; }
+.thumbnails { overflow-anchor:none; }
+.reader-page img.decoding { position:absolute; visibility:hidden; }

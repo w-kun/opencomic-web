@@ -1,3 +1,4 @@
+import { normalizePrefs } from './prefs.js';
 import Database from 'better-sqlite3';
 
 export interface Progress { id: string; page: number; offset: number; updated: number }
@@ -30,7 +31,7 @@ export class Store {
   }
   prefs() {
     const row = this.db.prepare('SELECT data FROM prefs WHERE id=1').get() as { data: string } | undefined;
-    return row ? JSON.parse(row.data) as import('./prefs.js').Preferences : null;
+    return row ? normalizePrefs(JSON.parse(row.data)) : null;
   }
 
   setPrefs(value: import('./prefs.js').Preferences) {

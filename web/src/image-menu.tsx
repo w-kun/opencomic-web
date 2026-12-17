@@ -1,4 +1,4 @@
-import { useLayoutEffect, useEffect, useRef, useState, type MouseEvent, type KeyboardEvent as ReactKeyEvent } from 'react';
+import { useCallback, useLayoutEffect, useEffect, useRef, useState, type MouseEvent, type KeyboardEvent as ReactKeyEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, Copy, Download, Folder, ImagePlus, Images } from 'lucide-react';
 import type { BookView } from '../../server/app.js';
@@ -9,11 +9,11 @@ interface ImageMenuPosition { x: number; y: number; index: number }
 
 export function useImageMenu() {
   const [position, setPosition] = useState<ImageMenuPosition>();
-  function open(event: MouseEvent, index: number) {
+  const open = useCallback((event: MouseEvent, index: number) => {
     if (event.shiftKey) { setPosition(undefined); return; }
     event.preventDefault();
     setPosition({ x: event.clientX, y: event.clientY, index });
-  }
+  }, []);
   return { position, open, close: () => setPosition(undefined) };
 }
 

@@ -1,32 +1,33 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { bookUrl, pageUrl } from './api.js';
 
-export function Gallery({ id, count, open }: {
-  id: string; count: number; open: (event: MouseEvent, index: number) => void;
+export function Gallery({ id, count, size, open }: {
+  id: string; count: number; size: number; open: (event: MouseEvent, index: number) => void;
 }) {
   const wall = useRef<HTMLDivElement>(null);
-  const [range, set] = useState({ columns: 1, first: 0, rows: 6 });
+  const [range, set] = useState({ columns: 1, first: 0, rows: 0, pitch: 1 });
   useLayoutEffect(() => {
     function measure() {
       const rect = wall.current!.getBoundingClientRect();
-      const columns = Math.max(1, Math.floor(rect.width / 174));
-      const first = Math.max(0, Math.floor(-rect.top / 250) - 2);
-      const rows = Math.ceil(innerHeight / 250) + 5;
-      set(old => old.columns === columns && old.first === first && old.rows === rows ? old : { columns, first, rows });
+      const columns = Math.max(1, Math.floor((rect.width + 16) / (size + 16)));
+      const pitch = Math.round(((rect.width + 16) / columns - 16) * 1.5) + 42;
+      const first = Math.max(0, Math.floor(-rect.top / pitch) - 2);
+      const rows = Math.ceil(innerHeight / pitch) + 5;
+      set(old => old.columns === columns && old.first === first && old.rows === rows && old.pitch === pitch ? old : { columns, first, rows, pitch });
     }
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(wall.current!);
     window.addEventListener('scroll', measure);
     return () => { observer.disconnect(); window.removeEventListener('scroll', measure); };
-  }, []);
-  const { columns, first, rows } = range;
+  }, [size]);
+  const { columns, first, rows, pitch } = range;
   const start = first * columns;
-  return <div ref={wall} className="gallery" style={{ height: Math.ceil(count / columns) * 250,
-    paddingTop: first * 250, gridTemplateColumns: 'repeat(' + columns + ',1fr)' }}>
+  return <div ref={wall} className="gallery" style={{ height: Math.ceil(count / columns) * pitch,
+    paddingTop: first * pitch, gridAutoRows: pitch+'px', gridTemplateColumns: 'repeat(' + columns + ',1fr)' }}>
     {Array.from({length:Math.min(count-start, rows*columns)}, (_,i) => i+start).map(index =>
       <a key={index} href={bookUrl(id,index)} onContextMenu={e => open(e,index)}>
-        <img src={pageUrl(id,index,'thumb')} loading="lazy" alt={'第 ' + (index+1) + ' 页'}/>{index+1}
+        <div style={{height:pitch-42}}><img src={pageUrl(id,index,'thumb')} loading="lazy" alt={'第 ' + (index+1) + ' 页'}/></div>{index+1}
       </a>)}
   </div>;
 }

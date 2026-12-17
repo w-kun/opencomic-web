@@ -4,7 +4,7 @@ import { Popover } from './popover.js';
 
 const percentages = ['40', '50', '55', '60', '65', '70', '75', '80', '85', '90', '95', '100'];
 const widthOptions = [['auto','自动（按设备）'], ['height','适应屏高'], ['fit', '适应屏宽'], ...percentages.map(value => [value, value + '%']), ['original', '原宽']];
-const gapOptions = ['0', '16', '30', '70', '100', '150'].map(value => [value, value + 'px']);
+const gapOptions = ['0', '8', '16', '24', '30', '70', '100', '150'].map(value => [value, value + 'px']);
 
 import { Choice, usePrefs } from './preferences.js';
 import { resolveSettings, type Settings } from '../../server/prefs.js';
@@ -32,8 +32,8 @@ export function ReaderSettings({ crumbs, scope, select }: {
     <Choice label="清晰度" value={p.network} options={{original:'原图',hd:'高清适屏 2400px Lanczos3',lite:'弱网省流 1600px Lanczos3'}} onChange={network=>update({network})}/>
     <Choice label="阅读背景" value={p.background} options={{theme:'跟随主题',gray:'浅灰',black:'纯黑'}} onChange={background=>update({background})}/>
     <label>预加载 · {p.preload} 页<input type="range" min="2" max="10" value={p.preload} onChange={e=>update({preload:+e.target.value})}/></label>
-    <label className="measure-row">不放大超过原图尺寸<input type="checkbox" checked={p.limit} onChange={()=>update({limit:!p.limit})}/></label>
-    <label className="measure-row">滚动自动切话 · 1 秒<input type="checkbox" checked={p.autoNext} onChange={()=>update({autoNext:!p.autoNext})}/></label>
+    <label className="measure-row">不放大超过原图尺寸<input type="checkbox" role="switch" checked={p.limit} onChange={()=>update({limit:!p.limit})}/></label>
+    <label className="measure-row">滚动自动切话 · 1 秒<input type="checkbox" role="switch" checked={p.autoNext} onChange={()=>update({autoNext:!p.autoNext})}/></label>
   </Popover>;
 }
 

@@ -6,7 +6,8 @@ function legacy() {
   const patch: Partial<Settings> = {};
   for (const [key, old] of Object.entries({ theme:'theme', size:'grid-size', gap:'page-gap', width:'width', network:'network' })) {
     const value = localStorage.getItem('opencomic.' + old);
-    if (!value) continue;
+    // The old client always wrote its 30px default, even without user input.
+    if (!value || (key === 'gap' && value === '30')) continue;
     const field = { [key]: key === 'size' ? Math.max(160, Math.min(420, Number(value))) : value };
     if (validSettings(field)) Object.assign(patch, field);
   }
@@ -69,7 +70,16 @@ export function Choice({ label, value, options, onChange }: {
     </select>
   </label>;
 }
-export function ViewSettings({ full = false }) {
+export function GridSize() {
+  const { prefs: { global: p }, change } = usePrefs();
+  return (
+    <label>封面尺寸 · {p.size}px <button onClick={() => change({size:240})}>重置</button>
+      <input type="range" min="160" max="420" step="10" value={p.size} onChange={e => change({size:+e.target.value})}/>
+    </label>
+  );
+}
+
+export function ViewSettings({ full = false, depth = 0 }) {
   const { prefs: { global: p }, change } = usePrefs();
   return <>
     {full && <>
@@ -78,11 +88,17 @@ export function ViewSettings({ full = false }) {
       <Choice label="大图集自动进入文件夹视图" value={p.threshold} options={{0:'关闭',100:'100 张',300:'300 张',500:'500 张',1000:'1000 张'}} onChange={v => change({threshold:+v})}/>
     </>}
     <Choice label="书架视图" value={p.view} options={{grid:'网格视图',list:'列表视图'}} onChange={view => change({view})}/>
-    <label>封面尺寸 · {p.size}px <button onClick={() => change({size:240})}>重置</button>
-      <input type="range" min="160" max="420" step="10" value={p.size} onChange={e => change({size:+e.target.value})}/>
-    </label>
-    <Choice label="页数显示层级" value={p.level} options={{leaf:'仅具体单本',3:'从第 3 层起显示（推荐）',2:'从第 2 层起显示',1:'所有层级全部显示',none:'全部隐藏'}} onChange={level => change({level})}/>
+    <GridSize/>
+    <Choice label="页数显示层级" value={p.level} options={{all:'全部显示',leaf:'仅最终单本（无子目录）',depth:'按目录深度起算',none:'全部隐藏'}} onChange={level => change({level})}/>
+    {p.level === 'depth' && <div className="depth-setting">
+      <label className="measure-row">从第几层起显示
+        <input type="number" aria-label="起始深度" min="1" max="10" defaultValue={p.depth}
+          onFocus={e => e.target.select()} onBlur={e => { e.target.value = String(p.depth); }}
+          onChange={e => { if (e.target.value && e.target.validity.valid) change({depth:e.target.valueAsNumber}); }}/>
+      </label>
+      <small>当前处于第 {depth} 层{depth < 10 ? '，设为 '+(depth+1)+' 即点进当前目录后显示' : '，可设范围为 1–10 层'}</small>
+    </div>}
     {([['bar','显示底部进度条'],['numbers','显示页码数字'],['fadeCompleted','已读完淡化']] as const).map(([key,label]) =>
-      <label className="measure-row" key={key}>{label}<input type="checkbox" checked={p[key]} onChange={() => change({[key]:!p[key]})}/></label>)}
+      <label className="measure-row" key={key}>{label}<input type="checkbox" role="switch" checked={p[key]} onChange={() => change({[key]:!p[key]})}/></label>)}
   </>;
 }

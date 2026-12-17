@@ -5,8 +5,8 @@ import type { Kind } from '../../server/store.js';
 import { api, bookUrl, folderUrl, pageUrl, thumbUrl, progressSaved } from './api.js';
 import { ImageMenu, Menu, useImageMenu } from './image-menu.js';
 import { Popover } from './popover.js';
-import { Choice, usePrefs, ViewSettings } from './preferences.js';
-import { resolveSettings } from '../../server/prefs.js';
+import { Choice, GridSize, usePrefs, ViewSettings } from './preferences.js';
+import { resolveSettings, showPageCount } from '../../server/prefs.js';
 import { Gallery } from './gallery.js';
 
 const positions = new Map<string,number>();
@@ -33,6 +33,7 @@ export function Shelf({ id, mode, notify, logout }: {
   const [section] = useState(() => new URLSearchParams(location.hash.split('?')[1]).get('section') ?? 'all');
   const { prefs, change } = usePrefs();
   const p = prefs.global;
+  const folderApi = '/folders/' + id + (section === 'recent' && p.showCompleted ? '?completed=1' : '');
   const [context, show] = useState<{item:Item; x:number; y:number}>();
   const ready = !!view;
   useLayoutEffect(() => {
@@ -59,7 +60,7 @@ export function Shelf({ id, mode, notify, logout }: {
         else setError('');
         if (status.running) timer = window.setTimeout(() => { void refresh(); }, 650);
         await progressSaved;
-        const data = await api<FolderView>('/folders/' + id);
+        const data = await api<FolderView>(folderApi);
         if (!disposed) setView(data);
       } catch (err) {
         if (!disposed && !timer) setError((err as Error).message);
@@ -67,7 +68,7 @@ export function Shelf({ id, mode, notify, logout }: {
     }
     void refresh();
     return () => { disposed = true; clearTimeout(timer); };
-  }, [id, scan]);
+  }, [folderApi, scan]);
 
   async function refreshLibrary() {
     setScanning(true);
@@ -79,7 +80,7 @@ export function Shelf({ id, mode, notify, logout }: {
     const { card, kind } = item;
     try {
       await api('/favorites/' + card.id, 'PUT', { kind, enabled: !card.favorite });
-      setView(await api<FolderView>('/folders/' + id));
+      setView(await api<FolderView>(folderApi));
       notify(card.favorite ? '已取消收藏' : '已收藏');
     } catch (err) { notify((err as Error).message); }
   }
@@ -129,7 +130,7 @@ export function Shelf({ id, mode, notify, logout }: {
     show(undefined);
     try {
       await api(url,method,body);
-      setView(await api<FolderView>('/folders/' + id));
+      setView(await api<FolderView>(folderApi));
     } catch (err) { notify((err as Error).message); }
   }
   function actions(item:Item) {
@@ -173,6 +174,10 @@ export function Shelf({ id, mode, notify, logout }: {
     <header className="topbar shelf-tools">
       <a className="icon-button" title="返回上级" href={folderUrl(view?.crumbs.at(-2)?.id ?? 'root')}><ArrowLeft/></a>
       <nav className="trail">{view?.crumbs.map(c => <a key={c.id} href={folderUrl(c.id)}>{c.name}</a>)}</nav>
+      {gallery && <Popover label="网格大小" icon={<Grid2X2/>}><GridSize/></Popover>}
+      {section === 'recent' && <label className="measure-row completed-toggle">显示已读完
+        <input type="checkbox" role="switch" checked={p.showCompleted} onChange={() => change({showCompleted:!p.showCompleted})}/>
+      </label>}
       {!gallery && section!=='settings' && <>
         <label className="search"><Search size={18}/><input type="search" placeholder="筛选当前列表" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
         <Popover label="排序" icon={<ArrowUpDown/>}>
@@ -180,7 +185,7 @@ export function Shelf({ id, mode, notify, logout }: {
           <button className="control" onClick={()=>change({reverse:!p.reverse})}>{p.reverse?'倒序':'正序'} · 切换方向</button>
         </Popover>
         <button className="icon-button" title="随机挑选" disabled={!matches.length} onClick={()=>location.hash=href(matches[Math.floor(Math.random()*matches.length)])}><Shuffle/></button>
-        <Popover label="视图选项" icon={<Grid2X2/>}><ViewSettings/></Popover>
+        <Popover label="视图选项" icon={<Grid2X2/>}><ViewSettings depth={view?.card.depth}/></Popover>
       </>}
       {view && !root && <button className="icon-button" title="收藏此文件夹" aria-pressed={view.card.favorite}
         onClick={()=>favorite({card:view.card,kind:'folder'})}><Heart fill={view.card.favorite?'currentColor':'none'}/></button>}
@@ -196,7 +201,7 @@ export function Shelf({ id, mode, notify, logout }: {
           <a className="primary" href={bookUrl(view.card.id,0)}>从第 1 页阅读</a>
           {resume && <a href={bookUrl(resume.id)+'?gallery=1'}>继续阅读（第 {resume.progress!.page+1} 页）</a>}
         </div>
-        <Gallery id={view.card.id} count={view.card.pages} open={imageMenu.open}/>
+        <Gallery size={p.size} id={view.card.id} count={view.card.pages} open={imageMenu.open}/>
       </> : <>
       {resume && !root && section==='all' && <a className="resume" href={bookUrl(resume.id)}>
         <img src={thumbUrl(resume.id,resume.revision)} alt=""/><div><strong>继续阅读 · {resume.progress!.page+1} / {resume.pages}</strong><p>{pathLabel(resume)}</p></div>
@@ -227,7 +232,7 @@ export function Shelf({ id, mode, notify, logout }: {
 function Poster({ item, href, recent, onMenu, onFavorite }: { item: Item; href:string; recent:boolean; onMenu:React.MouseEventHandler; onFavorite: () => void }) {
   const { card, kind } = item;
   const {prefs:{global:p}} = usePrefs();
-  const visible = p.numbers && (p.level === 'leaf' ? !card.children : card.depth >= Number(p.level));
+  const visible = showPageCount(p, card);
   const total = kind === 'book' ? card.pages : card.totalPages;
   const read = kind === 'book' ? (card.progress?.page ?? -1)+1 : card.readPages;
   const [missing, setMissing] = useState(false);
@@ -239,7 +244,8 @@ function Poster({ item, href, recent, onMenu, onFavorite }: { item: Item; href:s
         {visible && <span className="counter">{read} / {total}</span>}
         {p.bar && read>0 && <div className="progress-line"><i style={{width:read/total*100+'%'}}/></div>}
       </div>
-      <div className="poster-copy"><h2>{recent?pathLabel(card):card.name}</h2></div>
+      <div className="poster-copy"><h2>{card.name}</h2>
+        {recent && <p>{card.crumbs.slice(1,-1).map(c=>c.name).join(' › ') || '漫画库'}</p>}</div>
     </a>
     <button className="poster-favorite" aria-label={card.favorite ? '取消收藏 ' + card.name : '收藏 ' + card.name}
       aria-pressed={card.favorite} onClick={onFavorite}><Heart size={17} fill={card.favorite ? 'currentColor' : 'none'} /></button>
