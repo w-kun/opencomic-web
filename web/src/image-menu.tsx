@@ -46,9 +46,47 @@ export function ImageMenu({ book, position, targets, close, notify, updated }: {
   close: () => void; notify: (message: string) => void; updated?: (id: string, revision: number) => void;
 }) {
   const [expand, setExpand] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
   const current = targets.find(target => target.id === book);
   const ancestors = targets.filter(target => target.id !== book);
+  async function cover(target: Target) {
+    close();
+    try {
+      const result = await setImageCover(book, position.index, target);
+      updated?.(target.id, result.revision);
+      notify('已更新「' + target.name + '」的封面');
+    } catch (err) { notify((err as Error).message); }
+  }
+
+  async function copy() {
+    close();
+    try {
+      if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('Clipboard unavailable');
+      // Start the write during the click so browsers can retain user activation.
+      const png = pngOriginal(pageUrl(book, position.index));
+      void png.catch(() => {});
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      notify('已复制图像到剪贴板');
+    } catch { notify('无法复制图像，请使用 HTTPS 并允许剪贴板访问。'); }
+  }
+
+  return <Menu position={position} close={close} expand={expand} label="图像操作">
+    <button role="menuitem" disabled={!current} onClick={() => current && void cover(current)}><ImagePlus />将图片设置为海报</button>
+    <button role="menuitem" disabled={!ancestors.length} aria-expanded={expand} onClick={() => setExpand(!expand)}>
+      <Images />将图片设置为另一个文件夹的海报<ChevronRight className={expand ? 'expanded' : ''} />
+    </button>
+    {expand && <div className="menu-ancestors" role="group" aria-label="上层文件夹">
+      {ancestors.map(target => <button key={target.id} role="menuitem" onClick={() => void cover(target)}><Folder />{target.name}</button>)}
+    </div>}
+    <hr role="separator" />
+    <a role="menuitem" href={pageUrl(book, position.index) + '?download=1'} download onClick={close}><Download />保存图片</a>
+    <button role="menuitem" onClick={() => void copy()}><Copy />将图像复制到剪贴板</button>
+  </Menu>;
+}
+
+export function Menu({ position, close, expand, label, children }: {
+  position: { x: number; y: number }; close: () => void; expand?: boolean; label: string; children: React.ReactNode;
+}) {
+  const menu = useRef<HTMLDivElement>(null);
   const openers = useRef<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
@@ -80,6 +118,7 @@ export function ImageMenu({ book, position, targets, close, notify, updated }: {
   }, [close]);
 
   function keyboard(event: ReactKeyEvent) {
+    if (event.target instanceof HTMLSelectElement) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -95,37 +134,7 @@ export function ImageMenu({ book, position, targets, close, notify, updated }: {
     } else if (event.key === 'Tab') close();
   }
 
-  async function cover(target: Target) {
-    close();
-    try {
-      const result = await setImageCover(book, position.index, target);
-      updated?.(target.id, result.revision);
-      notify('已更新「' + target.name + '」的封面');
-    } catch (err) { notify((err as Error).message); }
-  }
-
-  async function copy() {
-    close();
-    try {
-      if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('Clipboard unavailable');
-      // Start the write during the click so browsers can retain user activation.
-      const png = pngOriginal(pageUrl(book, position.index));
-      void png.catch(() => {});
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-      notify('已复制图像到剪贴板');
-    } catch { notify('无法复制图像，请使用 HTTPS 并允许剪贴板访问。'); }
-  }
-
-  return createPortal(<div ref={menu} className="image-menu" role="menu" aria-label="图像操作" onKeyDown={keyboard}>
-    <button role="menuitem" disabled={!current} onClick={() => current && void cover(current)}><ImagePlus />将图片设置为海报</button>
-    <button role="menuitem" disabled={!ancestors.length} aria-expanded={expand} onClick={() => setExpand(!expand)}>
-      <Images />将图片设置为另一个文件夹的海报<ChevronRight className={expand ? 'expanded' : ''} />
-    </button>
-    {expand && <div className="menu-ancestors" role="group" aria-label="上层文件夹">
-      {ancestors.map(target => <button key={target.id} role="menuitem" onClick={() => void cover(target)}><Folder />{target.name}</button>)}
-    </div>}
-    <hr role="separator" />
-    <a role="menuitem" href={pageUrl(book, position.index) + '?download=1'} download onClick={close}><Download />保存图片</a>
-    <button role="menuitem" onClick={() => void copy()}><Copy />将图像复制到剪贴板</button>
+  return createPortal(<div ref={menu} className="image-menu" role="menu" aria-label={label} onKeyDown={keyboard}>
+    {children}
   </div>, document.body);
 }
